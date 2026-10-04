@@ -126,6 +126,7 @@ export async function POST(request: NextRequest) {
       user.id,
       studioId,
       scheduleSlot.class_id,
+      date,
     );
     if (!packResult.ok) {
       const error =

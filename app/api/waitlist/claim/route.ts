@@ -146,6 +146,7 @@ export async function POST(request: NextRequest) {
       entry.profile_id,
       studioId,
       classId,
+      entry.date,
     );
     if (!result.ok) {
       const error =
