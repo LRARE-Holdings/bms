@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import type { ClassPackWithTier } from "@/lib/types";
+import { ukDateStr } from "@/lib/date-utils";
 
 export default function PackStatus({ packs }: { packs: ClassPackWithTier[] }) {
   const [mounted, setMounted] = useState(false);
@@ -36,6 +37,8 @@ export default function PackStatus({ packs }: { packs: ClassPackWithTier[] }) {
     );
   }
 
+  const todayStr = ukDateStr();
+
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       {packs.map((pack) => {
@@ -57,6 +60,15 @@ export default function PackStatus({ packs }: { packs: ClassPackWithTier[] }) {
         );
         const isExpiringSoon = daysUntilExpiry <= 5 && daysUntilExpiry > 0;
 
+        // A pack with a start date can't be used for classes before it.
+        const startsStr =
+          pack.valid_from && pack.valid_from > todayStr
+            ? new Date(pack.valid_from + "T12:00:00Z").toLocaleDateString("en-GB", {
+                day: "numeric",
+                month: "short",
+              })
+            : null;
+
         return (
           <div
             key={pack.id}
@@ -73,7 +85,7 @@ export default function PackStatus({ packs }: { packs: ClassPackWithTier[] }) {
               <span className={`text-[0.66rem] font-semibold tracking-[0.08em] uppercase ${
                 isExpiringSoon ? "text-ember" : "text-gold"
               }`}>
-                {isExpiringSoon ? `${daysUntilExpiry}d left` : "Active"}
+                {startsStr ? `Starts ${startsStr}` : isExpiringSoon ? `${daysUntilExpiry}d left` : "Active"}
               </span>
             </div>
             <div className="flex items-baseline gap-1 mb-1">
@@ -98,9 +110,11 @@ export default function PackStatus({ packs }: { packs: ClassPackWithTier[] }) {
             <p className={`text-[0.72rem] ${
               isExpiringSoon ? "text-ember font-medium" : "text-warm-grey"
             }`}>
-              {isExpiringSoon
-                ? `Expires in ${daysUntilExpiry} day${daysUntilExpiry === 1 ? "" : "s"}`
-                : `Expires ${expiresStr}`}
+              {startsStr
+                ? `For classes ${startsStr} – ${expiresStr}`
+                : isExpiringSoon
+                  ? `Expires in ${daysUntilExpiry} day${daysUntilExpiry === 1 ? "" : "s"}`
+                  : `Expires ${expiresStr}`}
             </p>
           </div>
         );

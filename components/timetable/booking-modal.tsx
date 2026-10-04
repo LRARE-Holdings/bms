@@ -60,7 +60,8 @@ export default function BookingModal({
             .eq("profile_id", user.id)
             .eq("studio_id", studioId)
             .gt("credits_remaining", 0)
-            .gt("expires_at", new Date().toISOString()),
+            .gt("expires_at", new Date().toISOString())
+            .or(`valid_from.is.null,valid_from.lte.${slot.date}`),
           supabase
             .from("studios")
             .select("first_class_free_enabled")

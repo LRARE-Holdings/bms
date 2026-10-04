@@ -183,7 +183,8 @@ export async function getBookingCount(
  *
  * When a classId is provided, packs whose pack_tier excludes that class are
  * skipped. Packs with a null pack_tier_id (legacy or manually-issued credits)
- * are always eligible.
+ * are always eligible. Packs whose valid_from is after the class date are
+ * skipped too — the database refuses that booking anyway.
  *
  * Returns ok=false with a reason when nothing can be decremented so the caller
  * can distinguish "no credits at all" from "credits exist but none cover this
@@ -207,7 +208,8 @@ export async function findEligiblePack(
   supabase: ReturnType<typeof createAdminClient>,
   userId: string,
   studioId: string,
-  classId: string | null
+  classId: string | null,
+  classDate: string
 ): Promise<EligiblePackResult> {
   const excludedTierIds = classId
     ? await getExcludedPackTierIds(supabase, classId)
@@ -222,6 +224,7 @@ export async function findEligiblePack(
     .eq("studio_id", studioId)
     .gt("credits_remaining", 0)
     .gt("expires_at", new Date().toISOString())
+    .or(`valid_from.is.null,valid_from.lte.${classDate}`)
     .order("purchased_at", { ascending: true });
 
   if (!packs || packs.length === 0) {
