@@ -7,7 +7,7 @@ import { notifyCancellation } from "@/lib/email/notify-cancellation";
 import { getStudioId } from "@/lib/studio-context";
 import { restorePackCredit } from "@/lib/booking-helpers";
 import { promoteWaitlist } from "@/lib/waitlist-promote";
-import { hasStartedUK } from "@/lib/date-utils";
+import { hasStartedUK, isPastRefundCutoffUK } from "@/lib/date-utils";
 import { getStudioStripeAccount } from "@/lib/stripe";
 import { refundMemberPayment } from "@/lib/refunds";
 
@@ -62,8 +62,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // The terms allow cancelling any time before the class starts — and a card
-    // payment is refunded in full when they do, so the start time is enforced.
+    // Members can cancel any time before the class starts, but only a
+    // cancellation more than REFUND_CUTOFF_HOURS ahead is refunded (card) or
+    // gets its credit back (pack). A late cancel still frees the spot.
     const schedule = booking.schedule as unknown as { start_time: string } | null;
     if (hasStartedUK(booking.date, schedule?.start_time ?? null)) {
       return NextResponse.json(
@@ -71,6 +72,7 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    const lateCancel = isPastRefundCutoffUK(booking.date, schedule?.start_time ?? null);
 
     // Cancel the booking via admin client (members have no UPDATE RLS policy).
     // Conditional on still being confirmed, so of two simultaneous requests
@@ -90,12 +92,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Booking is already cancelled" }, { status: 400 });
     }
 
-    // Card payments are refunded in full to the card. A failure here does not
-    // undo the cancellation: the member is told a refund is being arranged, and
-    // the log says to refund by hand.
+    // Card payments cancelled in time are refunded in full to the card. A
+    // failure here does not undo the cancellation: the member is told a refund
+    // is being arranged, and the log says to refund by hand.
     let refundPence: number | null = null;
     let refundFailed = false;
-    if (booking.payment_method === "stripe" && booking.stripe_session_id) {
+    if (!lateCancel && booking.payment_method === "stripe" && booking.stripe_session_id) {
       const stripeAccountId = await getStudioStripeAccount(studioId);
       const refund = stripeAccountId
         ? await refundMemberPayment({
@@ -113,13 +115,15 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Return the credit to the pack that paid for the booking.
-    // Complimentary bookings are one-shot: free_class_used stays true, no refund.
+    // Return the credit to the pack that paid for the booking, unless it was a
+    // late cancel. Complimentary bookings are one-shot: free_class_used stays
+    // true, no refund.
     //
     // Safe to call even though a database trigger covers this too: the function
-    // will not pay out twice for the same booking.
+    // will not pay out twice for the same booking, and it refuses late cancels
+    // by the same rule.
     let creditRefunded = false;
-    if (booking.payment_method === "pack_credit") {
+    if (!lateCancel && booking.payment_method === "pack_credit") {
       creditRefunded = await restorePackCredit(admin, booking_id);
     }
 
@@ -132,6 +136,7 @@ export async function POST(request: NextRequest) {
       paymentMethod: booking.payment_method,
       refundPence,
       refundFailed,
+      lateCancel,
     });
 
     await notifyCancellation({
@@ -151,7 +156,7 @@ export async function POST(request: NextRequest) {
       date: booking.date,
     });
 
-    return NextResponse.json({ success: true, creditRefunded, refundPence, refundFailed });
+    return NextResponse.json({ success: true, creditRefunded, refundPence, refundFailed, lateCancel });
   } catch (err) {
     console.error("Booking cancellation error:", err);
     const message = err instanceof Error ? err.message : "Unknown error";

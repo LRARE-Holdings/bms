@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/toast";
+import { isPastRefundCutoffUK } from "@/lib/date-utils";
 
 export interface EventTicketRow {
   id: string;
@@ -159,10 +160,16 @@ export default function EventTicketList({
               <strong>{confirming.eventTitle}</strong> will be cancelled and the place
               {confirming.quantity === 1 ? "" : "s"} offered to someone else.
             </p>
-            <p className="text-[0.8rem] text-cocoa bg-gold/10 border border-gold/30 rounded-xl p-3 mb-5">
-              You&apos;ll get a full refund of {formatPounds(confirming.amountPence)} to the card you paid with. It
-              usually takes 5–10 working days to appear.
-            </p>
+            {isPastRefundCutoffUK(confirming.eventDate, confirming.startTime) ? (
+              <p className="text-[0.8rem] text-cocoa bg-ember/[0.06] border border-ember/15 rounded-xl p-3 mb-5">
+                This event starts in less than 24 hours, so you won&apos;t get a refund.
+              </p>
+            ) : (
+              <p className="text-[0.8rem] text-cocoa bg-gold/10 border border-gold/30 rounded-xl p-3 mb-5">
+                You&apos;ll get a full refund of {formatPounds(confirming.amountPence)} to the card you paid with. It
+                usually takes 5–10 working days to appear.
+              </p>
+            )}
             <div className="flex gap-3 justify-end">
               <button
                 disabled={busy}
@@ -178,7 +185,9 @@ export default function EventTicketList({
                     "/api/events/tickets/cancel",
                     "POST",
                     { ticket_id: confirming.id },
-                    "Tickets cancelled — your refund is on its way"
+                    isPastRefundCutoffUK(confirming.eventDate, confirming.startTime)
+                      ? "Tickets cancelled"
+                      : "Tickets cancelled — your refund is on its way"
                   );
                   if (ok) setConfirming(null);
                 }}

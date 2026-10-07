@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/toast";
 import CancelBookingModal from "@/components/account/cancel-booking-modal";
+import { isPastRefundCutoffUK } from "@/lib/date-utils";
 
 export interface BookingRow {
   id: string;
@@ -135,6 +136,7 @@ export default function BookingList({
           })}
           time={cancelTarget.schedule.start_time.slice(0, 5)}
           paymentMethod={cancelTarget.payment_method}
+          lateCancel={isPastRefundCutoffUK(cancelTarget.date, cancelTarget.schedule.start_time)}
           onClose={() => setCancelTarget(null)}
           onCancelled={() => {
             setCancelTarget(null);

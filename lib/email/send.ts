@@ -218,6 +218,7 @@ export async function sendBookingCancellation({
   paymentMethod,
   refundPence = null,
   refundFailed = false,
+  lateCancel = false,
 }: {
   profileId: string;
   studioId: string;
@@ -228,6 +229,8 @@ export async function sendBookingCancellation({
   /** Card refund issued for this cancellation, in pence */
   refundPence?: number | null;
   refundFailed?: boolean;
+  /** Cancelled inside the refund cutoff, so nothing was refunded */
+  lateCancel?: boolean;
 }) {
   try {
     const [config, profile, details] = await Promise.all([
@@ -247,6 +250,7 @@ export async function sendBookingCancellation({
       paymentMethod,
       refundPence,
       refundFailed,
+      lateCancel,
     });
 
     const { error } = await getResend().emails.send({
