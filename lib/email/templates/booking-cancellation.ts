@@ -10,10 +10,18 @@ interface BookingCancellationData {
   /** Card refund issued with this cancellation, in pence */
   refundPence?: number | null;
   refundFailed?: boolean;
+  /** Cancelled within 24 hours of the start, so no refund or credit */
+  lateCancel?: boolean;
 }
 
 export function bookingCancellationEmail(data: BookingCancellationData) {
-  const creditNote = data.creditRefunded
+  const lateNote =
+    data.paymentMethod === "pack_credit"
+      ? "As you cancelled within 24 hours of the class, your class pack credit has not been returned."
+      : "As you cancelled within 24 hours of the class, this booking is not refundable.";
+  const creditNote = data.lateCancel && (data.paymentMethod === "pack_credit" || data.paymentMethod === "stripe")
+    ? lateNote
+    : data.creditRefunded
     ? "Your class pack credit has been refunded."
     : data.paymentMethod === "complimentary"
       ? "This was a complimentary class \u2014 no refund is applicable."

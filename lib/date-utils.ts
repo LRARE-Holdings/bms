@@ -78,3 +78,19 @@ export function ukWallClockToDate(date: string, time: string): Date {
   instant = guess - ukOffsetMinutes(new Date(instant)) * 60000;
   return new Date(instant);
 }
+
+/** Members who cancel this close to the start, or closer, get no refund. */
+export const REFUND_CUTOFF_HOURS = 24;
+
+/**
+ * Is it too late for a member's cancellation to be refunded? True from
+ * REFUND_CUTOFF_HOURS before the start onwards. With no start time it counts
+ * as starting at midnight, as in hasStartedUK.
+ *
+ * The database applies the same rule to pack credits
+ * (`is_late_member_cancel` in forma-admin's migrations) — change both together.
+ */
+export function isPastRefundCutoffUK(date: string, startTime: string | null, at: Date = new Date()): boolean {
+  const start = ukWallClockToDate(date, (startTime ?? "00:00").slice(0, 5));
+  return at.getTime() >= start.getTime() - REFUND_CUTOFF_HOURS * 3600_000;
+}

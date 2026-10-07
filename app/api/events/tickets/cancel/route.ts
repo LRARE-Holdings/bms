@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStudioId } from "@/lib/studio-context";
-import { hasStartedUK } from "@/lib/date-utils";
+import { hasStartedUK, isPastRefundCutoffUK } from "@/lib/date-utils";
 import { getStudioStripeAccount } from "@/lib/stripe";
 import { refundMemberPayment } from "@/lib/refunds";
 import { offerEventWaitlist } from "@/lib/event-waitlist-offer";
@@ -14,9 +14,10 @@ const schema = z.object({ ticket_id: z.string().uuid() });
  * POST /api/events/tickets/cancel
  *
  * A member cancels their own tickets. Same terms as a class: allowed any time
- * before it starts, refunded in full to the card, and the places go straight to
- * the waitlist if anyone is queueing. forma-admin's `charge.refunded` webhook
- * emails the refund confirmation.
+ * before it starts, refunded in full to the card only if cancelled more than
+ * 24 hours ahead, and the places go straight to the waitlist if anyone is
+ * queueing. forma-admin's `charge.refunded` webhook emails the refund
+ * confirmation.
  */
 export async function POST(request: NextRequest) {
   const supabase = await createClient();
@@ -68,9 +69,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "This ticket is already cancelled" }, { status: 400 });
   }
 
+  // A late cancel frees the places but keeps the payment.
+  const lateCancel = !!event && isPastRefundCutoffUK(event.event_date, event.start_time);
+
   let refundPence: number | null = null;
   let refundFailed = false;
-  if (ticket.stripe_payment_intent_id && !ticket.refunded_at) {
+  if (!lateCancel && ticket.stripe_payment_intent_id && !ticket.refunded_at) {
     const stripeAccountId = await getStudioStripeAccount(await getStudioId());
     const refund = stripeAccountId
       ? await refundMemberPayment({
@@ -97,5 +101,5 @@ export async function POST(request: NextRequest) {
   // Awaited so the call survives serverless teardown; it never throws.
   await offerEventWaitlist({ studioId: await getStudioId(), eventId: ticket.event_id });
 
-  return NextResponse.json({ success: true, refundPence, refundFailed });
+  return NextResponse.json({ success: true, refundPence, refundFailed, lateCancel });
 }

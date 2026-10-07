@@ -98,7 +98,7 @@ export async function buildApplePass(ticket: WalletTicket): Promise<Buffer> {
         {
           key: "cancel",
           label: "Need to cancel?",
-          value: `Cancel from My events any time before the event starts for a full refund: ${cancelUrl}`,
+          value: `Cancel from My events more than 24 hours before the event starts for a full refund: ${cancelUrl}`,
         },
         { key: "ref", label: "Ticket reference", value: ticketReference(ticket.ticketId) },
       ],

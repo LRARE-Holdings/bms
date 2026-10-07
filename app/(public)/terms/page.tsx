@@ -30,11 +30,12 @@ export default function TermsPage() {
       <h2>Cancellations</h2>
       <p>
         You may cancel a booking at any time before the class starts. If you
-        booked using a class pack credit, the credit will be returned to your
-        pack. If you paid by card, you will receive a full refund to that card.
-        The same applies to event tickets: cancel any time before the event
-        starts for a full refund. If the studio cancels a class or event, you
-        will always be refunded in full.
+        cancel more than 24 hours before the class, a class pack credit will be
+        returned to your pack, and a card payment will be refunded in full to
+        that card. If you cancel 24 hours or less before the class, no refund is
+        given and the credit is not returned. The same applies to event
+        tickets. If the studio cancels a class or event, you will always be
+        refunded in full.
       </p>
 
       <h2>Class Packs</h2>

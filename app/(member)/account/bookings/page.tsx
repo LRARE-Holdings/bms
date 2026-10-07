@@ -237,7 +237,7 @@ export default async function BookingsPage() {
       <AccountHeader
         eyebrow="My bookings"
         title="Upcoming"
-        subtitle="Your confirmed classes. Cancel up to 24 hours before the class starts."
+        subtitle="Your confirmed classes. Cancel more than 24 hours before the class starts for a refund."
       />
 
       <MemberStats

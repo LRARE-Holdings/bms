@@ -8,14 +8,28 @@ interface CancelBookingModalProps {
   dateDisplay: string;
   time: string;
   paymentMethod: string;
+  /** Within 24 hours of the start: cancelling is allowed but not refunded */
+  lateCancel: boolean;
   onClose: () => void;
   onCancelled: () => void;
 }
 
-function getRefundInfo(paymentMethod: string): {
+function getRefundInfo(paymentMethod: string, lateCancel: boolean): {
   willRefund: boolean;
   message: string;
 } {
+  if (lateCancel && paymentMethod === "pack_credit") {
+    return {
+      willRefund: false,
+      message: "This class starts in less than 24 hours, so your class credit won't be returned to your pack.",
+    };
+  }
+  if (lateCancel && paymentMethod === "stripe") {
+    return {
+      willRefund: false,
+      message: "This class starts in less than 24 hours, so you won't get a refund.",
+    };
+  }
   switch (paymentMethod) {
     case "pack_credit":
       return {
@@ -52,13 +66,14 @@ export default function CancelBookingModal({
   dateDisplay,
   time,
   paymentMethod,
+  lateCancel,
   onClose,
   onCancelled,
 }: CancelBookingModalProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const refundInfo = getRefundInfo(paymentMethod);
+  const refundInfo = getRefundInfo(paymentMethod, lateCancel);
 
   async function handleConfirm() {
     setLoading(true);

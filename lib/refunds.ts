@@ -7,7 +7,7 @@ export type RefundOutcome =
 
 /**
  * Refund a card payment in full on the studio's connected account, when a
- * member cancels before the class or event starts.
+ * member cancels more than 24 hours before the class or event starts.
  *
  * `initiatedBy` is read by forma-admin's `charge.refunded` webhook:
  *   member_cancel        — class booking; the cancellation email already
