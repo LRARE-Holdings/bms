@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import CheckoutModal from "@/components/checkout/checkout-modal";
 import type { GiftCardTier } from "@/lib/gift-cards";
+import { fitVoucherFontSize } from "@/lib/voucher-fit";
+import { voucherFont } from "./voucher-font";
+import { addMonthsToDate, formatGiftDate } from "@/lib/gift-dates";
 
 const NAME_MAX = 30;
 
@@ -15,10 +18,9 @@ function weeks(days: number) {
   return days % 7 === 0 ? `${days / 7} weeks` : `${days} days`;
 }
 
-function claimByDate(months: number) {
-  const d = new Date();
-  d.setMonth(d.getMonth() + months);
-  return d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/London" });
+/** Bought today (UK), the last day it can be claimed. */
+function claimByDate(today: string, months: number) {
+  return formatGiftDate(addMonthsToDate(today, months));
 }
 
 /** Christmas Day if it's still ahead, otherwise today. */
@@ -59,7 +61,7 @@ export default function GiftSection({
   const [formError, setFormError] = useState("");
 
   const tier = tiers.find((t) => t.id === tierId) ?? tiers[0];
-  const claimBy = useMemo(() => claimByDate(tier?.claim_months ?? 6), [tier?.claim_months]);
+  const claimBy = useMemo(() => claimByDate(today, tier?.claim_months ?? 6), [today, tier?.claim_months]);
 
   if (!tier) return null;
 
@@ -197,20 +199,32 @@ export default function GiftSection({
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/gift/voucher-template.webp" alt="" className="absolute inset-0 w-full h-full" />
+              {/* Same boxes as the PDF, in template pixels (1748 wide), shrunk the same way. */}
               {[
-                { text: to || "Their name", left: "5.03%", top: "69.2%", w: "22.6%", size: "4.1cqw", ghost: !to },
-                { text: from || "Your name", left: "33.98%", top: "69.2%", w: "26.9%", size: "4.1cqw", ghost: !from },
-                { text: giftValue(tier.credits), left: "5.03%", top: "85.97%", w: "22.6%", size: "3.43cqw", ghost: false },
-                { text: claimBy, left: "33.98%", top: "85.97%", w: "26.9%", size: "3.43cqw", ghost: false },
-              ].map((f, i) => (
-                <div
-                  key={i}
-                  className="absolute flex items-end font-display italic font-semibold whitespace-nowrap overflow-hidden text-ellipsis leading-[1.2]"
-                  style={{ left: f.left, top: f.top, width: f.w, height: `calc(${f.size} * 1.2)`, fontSize: f.size, color: f.ghost ? "rgba(59,10,10,0.3)" : "#3B0A0A" }}
-                >
-                  {f.text}
-                </div>
-              ))}
+                { text: to || "Their name", left: 88, top: 858, w: 395, size: 72, ghost: !to },
+                { text: from || "Your name", left: 594, top: 858, w: 470, size: 72, ghost: !from },
+                { text: giftValue(tier.credits), left: 88, top: 1066, w: 395, size: 60, ghost: false },
+                { text: claimBy, left: 594, top: 1066, w: 470, size: 60, ghost: false },
+              ].map((f, i) => {
+                const px = fitVoucherFontSize(f.text, f.size, f.w);
+                const cq = (n: number) => `${((n / 1748) * 100).toFixed(3)}cqw`;
+                return (
+                  <div
+                    key={i}
+                    className={`absolute flex items-end ${voucherFont.className} whitespace-nowrap overflow-hidden text-ellipsis leading-[1.2]`}
+                    style={{
+                      left: cq(f.left),
+                      top: `${((f.top / 1240) * 100).toFixed(2)}%`,
+                      width: cq(f.w),
+                      height: cq(f.size * 1.2),
+                      fontSize: cq(px),
+                      color: f.ghost ? "rgba(59,10,10,0.3)" : "#3B0A0A",
+                    }}
+                  >
+                    {f.text}
+                  </div>
+                );
+              })}
               <div className="absolute left-[2.86%] right-[36.38%] top-[97.3%] flex justify-between font-body font-semibold uppercase text-[1.03cqw] tracking-[0.22em] text-[#F8E6AE]">
                 <span>Code&nbsp;&nbsp;BURN-····-····</span>
                 <span>Claim at burnmatstudio.co.uk/gift</span>

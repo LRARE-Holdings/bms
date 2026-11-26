@@ -138,10 +138,13 @@ export async function createGiftCardPaymentIntent(
   );
   if (!paymentIntent.client_secret) throw new Error("Failed to create payment intent");
 
-  await supabase
+  // The webhook can still match the payment without this (it goes by the
+  // card id in the metadata), but refunds and revenue reports need it.
+  const { error: linkError } = await supabase
     .from("gift_cards")
     .update({ stripe_payment_intent_id: paymentIntent.id })
     .eq("id", card.id);
+  if (linkError) console.error("[gift-cards] Couldn't save payment intent on", card.id, linkError.message);
 
   return {
     clientSecret: paymentIntent.client_secret,
