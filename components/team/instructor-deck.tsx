@@ -49,7 +49,7 @@ function InstructorCard({
   total: number;
   onInteract: () => void;
 }) {
-  const about = p.bio || (p.role === "Founder" ? `${p.firstName} founded the studio.` : "");
+  const about = p.bio || (p.isFounder ? `${p.firstName} founded the studio.` : "");
   const tabs: [Tab, string][] = [
     ...(about ? ([["about", "About"]] as [Tab, string][]) : []),
     ["teaches", "Teaches"],
@@ -114,7 +114,13 @@ function InstructorCard({
         </div>
 
         <div className="flex-1 min-h-[200px] md:min-h-[190px] text-[0.86rem] md:text-[0.9rem] leading-[1.72] text-slate" role="tabpanel">
-          {tab === "about" && <p>{about}</p>}
+          {tab === "about" && (
+            <div className="space-y-3">
+              {about.split(/\n\s*\n/).map((para, i) => (
+                <p key={i}>{para.trim()}</p>
+              ))}
+            </div>
+          )}
 
           {tab === "teaches" &&
             (p.classes.length > 0 ? (

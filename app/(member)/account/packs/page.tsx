@@ -8,7 +8,7 @@ import BuyPackButton from "@/components/checkout/buy-pack-button";
 import type { Class, PackTier } from "@/lib/types";
 import PriceTag from "@/components/pricing/price-tag";
 import { describeUpcomingDiscount } from "@/lib/pricing";
-import { getActivePromotion, promotedPackPence, formatPromotionEnd } from "@/lib/promotions";
+import { getActivePromotion, promotedPackPence, formatPromotionEnd, promotionOffer } from "@/lib/promotions";
 
 export const metadata = {
   title: "Class Packs | Burn Mat Studio",
@@ -196,7 +196,7 @@ export default async function PacksPage() {
                   </p>
                   {promotion && (
                     <p className="text-[0.62rem] tracking-[0.08em] uppercase text-ember mt-2">
-                      {promotion.pack_discount_percent}% off until {formatPromotionEnd(promotion.ends_at)}
+                      {promotionOffer(promotion)} until {formatPromotionEnd(promotion.ends_at)}
                     </p>
                   )}
                   {exclusionsByTier[tier.id]?.length > 0 && (

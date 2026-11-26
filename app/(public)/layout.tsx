@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import Navbar from "@/components/layout/navbar";
 import Footer from "@/components/layout/footer";
 import PromotionBar, { PROMO_DISMISS_COOKIE } from "@/components/promotions/promotion-bar";
-import { getActivePromotion } from "@/lib/promotions";
+import { getActivePromotion, promotionOffer } from "@/lib/promotions";
 import { getStudioId } from "@/lib/studio-context";
 
 export default async function PublicLayout({
@@ -29,7 +29,7 @@ export default async function PublicLayout({
           <PromotionBar
             promotionId={promotion.id}
             label={promotion.name}
-            percent={promotion.pack_discount_percent}
+            offer={promotionOffer(promotion)}
             endsAt={promotion.ends_at}
           />
         </>

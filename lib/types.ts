@@ -108,6 +108,8 @@ export interface Instructor {
   profile_id: string | null;
   archived_at: string | null;
   show_on_site: boolean;
+  /** Shown above the name on the website, e.g. "Founder of Burn". */
+  title: string | null;
   created_at: string;
 }
 
