@@ -34,6 +34,7 @@ export async function GET(request: NextRequest) {
 
   if (studiosError || !studios) {
     console.error("Failed to fetch studios:", studiosError);
+    await supabase.from("monitor_runs").insert({ job: "public.birthdays", ok: false, note: "Couldn't load studios" });
     return NextResponse.json({ error: "Failed to fetch studios" }, { status: 500 });
   }
 
@@ -133,6 +134,13 @@ export async function GET(request: NextRequest) {
       emailsSent++;
     }
   }
+
+  // Heartbeat for the Forma monitor's "Daily scheduled jobs" check.
+  await supabase.from("monitor_runs").insert({
+    job: "public.birthdays",
+    ok: errors === 0,
+    note: `${emailsSent} sent, ${errors} failed`,
+  });
 
   return NextResponse.json({
     success: true,
