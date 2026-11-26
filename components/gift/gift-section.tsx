@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState } from "react";
 import CheckoutModal from "@/components/checkout/checkout-modal";
 import type { GiftCardTier, GiftableClass } from "@/lib/gift-cards";
@@ -55,17 +54,20 @@ export default function GiftSection({
   const [to, setTo] = useState("");
   const [from, setFrom] = useState("");
   const [email, setEmail] = useState("");
+  // Guests (no account) only: where the voucher and receipt go.
+  const [buyerEmail, setBuyerEmail] = useState("");
   const [sendOn, setSendOn] = useState(defaultSendOn(today));
   const [checkout, setCheckout] = useState<null | {
     tierId: string;
     classId: string | null;
+    buyerEmail: string | null;
     recipientName: string;
     senderName: string;
     recipientEmail: string | null;
     sendOn: string | null;
   }>(null);
-  const [giftCardId, setGiftCardId] = useState<string | null>(null);
-  const [bought, setBought] = useState<{ id: string; to: string } | null>(null);
+  const [held, setHeld] = useState<{ id: string; token: string } | null>(null);
+  const [bought, setBought] = useState<{ id: string; token: string; to: string } | null>(null);
   const [formError, setFormError] = useState("");
 
   const tier = tiers.find((t) => t.id === tierId) ?? tiers[0];
@@ -87,6 +89,10 @@ export default function GiftSection({
       setFormError("Add who it's to and who it's from.");
       return;
     }
+    if (!profileId && !/^\S+@\S+\.\S+$/.test(buyerEmail.trim())) {
+      setFormError("Add your email so we can send you the voucher.");
+      return;
+    }
     if (email.trim() && !sendOn) {
       setFormError("Pick a date to send it on.");
       return;
@@ -95,6 +101,7 @@ export default function GiftSection({
     setCheckout({
       tierId: tier.id,
       classId: pickedClass?.id ?? null,
+      buyerEmail: profileId ? null : buyerEmail.trim(),
       recipientName: to.trim(),
       senderName: from.trim(),
       recipientEmail: email.trim() || null,
@@ -209,6 +216,23 @@ export default function GiftSection({
                 <input id="gift-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" className={input} />
                 <p className="text-[0.7rem] text-wheat/45 mt-1.5 leading-relaxed">Leave this blank and the voucher comes to you only.</p>
               </div>
+              {!profileId && (
+                <div className="col-span-2">
+                  <label htmlFor="gift-buyer-email" className={label}>Your email</label>
+                  <input
+                    id="gift-buyer-email"
+                    type="email"
+                    value={buyerEmail}
+                    onChange={(e) => setBuyerEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className={input}
+                    autoComplete="email"
+                  />
+                  <p className="text-[0.7rem] text-wheat/45 mt-1.5 leading-relaxed">
+                    We send your voucher and receipt here. You don&apos;t need an account to buy one; they&apos;ll need one to claim it.
+                  </p>
+                </div>
+              )}
               {email.trim() && (
                 <div className="col-span-2">
                   <label htmlFor="gift-date" className={label}>Send to them on</label>
@@ -224,11 +248,11 @@ export default function GiftSection({
                   <p className="text-[0.86rem] text-wheat mb-2">
                     Done. The voucher for {bought.to} is on its way to your inbox.
                   </p>
-                  <a href={`/api/gift/${bought.id}/voucher`} className="text-[0.7rem] font-semibold tracking-[0.1em] uppercase text-gold border-b border-gold/50 hover:text-wheat hover:border-wheat transition-colors">
+                  <a href={`/api/gift/${bought.id}/voucher?t=${bought.token}`} className="text-[0.7rem] font-semibold tracking-[0.1em] uppercase text-gold border-b border-gold/50 hover:text-wheat hover:border-wheat transition-colors">
                     Download the PDF
                   </a>
                 </div>
-              ) : profileId ? (
+              ) : (
                 <button
                   type="button"
                   onClick={buy}
@@ -236,13 +260,6 @@ export default function GiftSection({
                 >
                   Buy gift card{pricePence !== null ? ` · ${pounds(pricePence)}` : ""}
                 </button>
-              ) : (
-                <Link
-                  href="/login?next=/%23gift"
-                  className="col-span-2 mt-1.5 py-[15px] text-center rounded-full bg-gold text-cocoa text-[0.78rem] font-semibold tracking-[0.08em] uppercase hover:bg-wheat transition-colors"
-                >
-                  Log in to buy{pricePence !== null ? ` · ${pounds(pricePence)}` : ""}
-                </Link>
               )}
             </div>
           </div>
@@ -310,15 +327,15 @@ export default function GiftSection({
         </div>
       </div>
 
-      {checkout && profileId && (
+      {checkout && (
         <CheckoutModal
           type="gift_card"
           gift={checkout}
-          profileId={profileId}
-          onGiftCardCreated={setGiftCardId}
+          profileId={profileId ?? ""}
+          onGiftCardCreated={(id, token) => setHeld({ id, token })}
           onClose={() => setCheckout(null)}
           onSuccess={() => {
-            if (giftCardId) setBought({ id: giftCardId, to: checkout.recipientName });
+            if (held) setBought({ ...held, to: checkout.recipientName });
             setCheckout(null);
           }}
         />

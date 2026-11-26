@@ -47,6 +47,8 @@ const giftCardSchema = z
     sender_name: giftName,
     // Blank means "send it to me only".
     recipient_email: z.string().trim().email().max(254).nullable().optional(),
+    // Guests only (no account): where the voucher and receipt go.
+    buyer_email: z.string().trim().email().max(254).optional(),
     send_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   })
   .refine((v) => !v.recipient_email || !!v.send_on, {
@@ -69,11 +71,9 @@ export async function POST(request: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) {
-    return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
-  }
 
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
+
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -83,6 +83,27 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    // Gift cards are the one thing a visitor can buy without an account.
+    if (parsed.data.type === "gift_card") {
+      const g = parsed.data;
+      if (!user && !g.buyer_email) {
+        return NextResponse.json({ error: "Add your email so we can send you the voucher." }, { status: 400 });
+      }
+      const result = await createGiftCardPaymentIntent(user?.id ?? null, studioId, {
+        tierId: g.tier_id,
+        classId: g.class_id ?? null,
+        recipientName: g.recipient_name,
+        senderName: g.sender_name,
+        recipientEmail: g.recipient_email || null,
+        sendOn: g.recipient_email ? g.send_on ?? null : null,
+      }, user ? null : { email: g.buyer_email!, name: g.sender_name });
+      return NextResponse.json(result);
+    }
+
+    if (!user) {
+      return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+    }
+
     if (parsed.data.type === "dropin") {
       const { schedule_id, date } = parsed.data;
 
@@ -129,19 +150,6 @@ export async function POST(request: NextRequest) {
         claimToken: parsed.data.claim_token,
       });
 
-      return NextResponse.json(result);
-    }
-
-    if (parsed.data.type === "gift_card") {
-      const g = parsed.data;
-      const result = await createGiftCardPaymentIntent(user.id, studioId, {
-        tierId: g.tier_id,
-        classId: g.class_id ?? null,
-        recipientName: g.recipient_name,
-        senderName: g.sender_name,
-        recipientEmail: g.recipient_email || null,
-        sendOn: g.recipient_email ? g.send_on ?? null : null,
-      });
       return NextResponse.json(result);
     }
 

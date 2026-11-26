@@ -85,11 +85,24 @@ export interface GiftPurchaseInput {
  * Hold a gift card (status "pending") and create the PaymentIntent that pays
  * for it. The webhook flips it to "paid" and sends the voucher.
  */
+/** A buyer without an account: who to send the voucher and receipt to. */
+export interface GuestBuyer {
+  email: string;
+  name: string;
+}
+
+/**
+ * Hold a gift card and create its payment. Either a signed-in member buys
+ * it (userId) or a guest does (guest: email + name); claiming it always needs
+ * an account.
+ */
 export async function createGiftCardPaymentIntent(
-  userId: string,
+  userId: string | null,
   studioId: string,
-  input: GiftPurchaseInput
+  input: GiftPurchaseInput,
+  guest: GuestBuyer | null = null
 ) {
+  if (!userId && !guest) throw new Error("Add your email so we can send you the voucher.");
   const supabase = createAdminClient();
   const stripe = getStripe();
 
@@ -125,7 +138,7 @@ export async function createGiftCardPaymentIntent(
   }
 
   // Insert with a fresh code; on the (very unlikely) collision, try again.
-  let card: { id: string; code: string } | null = null;
+  let card: { id: string; code: string; access_token: string } | null = null;
   for (let attempt = 0; attempt < 5 && !card; attempt++) {
     const { data, error } = await supabase
       .from("gift_cards")
@@ -139,12 +152,14 @@ export async function createGiftCardPaymentIntent(
         pack_validity_days: tier.pack_validity_days,
         claim_months: tier.claim_months,
         buyer_profile_id: userId,
+        buyer_email: userId ? null : guest!.email,
+        buyer_name: userId ? null : guest!.name,
         recipient_name: input.recipientName,
         sender_name: input.senderName,
         recipient_email: input.recipientEmail,
         send_on: input.recipientEmail ? input.sendOn : null,
       })
-      .select("id, code")
+      .select("id, code, access_token")
       .single();
     if (!error) card = data;
     else if (error.code !== "23505") throw new Error(error.message);
@@ -152,29 +167,36 @@ export async function createGiftCardPaymentIntent(
   if (!card) throw new Error("Couldn't start the gift card. Please try again.");
 
   const stripeAccountId = await getStudioStripeAccount(studioId);
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("full_name, email")
-    .eq("id", userId)
-    .single();
-  const customerId = await getOrCreateStripeCustomer({
-    profileId: userId,
-    email: profile?.email || "",
-    fullName: profile?.full_name || null,
-    stripeAccountId,
-  });
+  // Members pay as their Stripe customer; guests pay without one, and get
+  // Stripe's receipt at the email they gave.
+  let customerId: string | undefined;
+  let receiptEmail: string | undefined = guest?.email;
+  if (userId) {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("full_name, email")
+      .eq("id", userId)
+      .single();
+    customerId = await getOrCreateStripeCustomer({
+      profileId: userId,
+      email: profile?.email || "",
+      fullName: profile?.full_name || null,
+      stripeAccountId,
+    });
+    receiptEmail = profile?.email || undefined;
+  }
 
   const paymentIntent = await stripe.paymentIntents.create(
     {
       amount: amountPence,
       currency: "gbp",
-      customer: customerId,
-      receipt_email: profile?.email || undefined,
+      ...(customerId ? { customer: customerId } : {}),
+      receipt_email: receiptEmail,
       description: `Gift card: ${giftValue(tier.credits, giftClass?.name)} for ${input.recipientName}`,
       metadata: {
         type: "gift_card",
         gift_card_id: card.id,
-        profile_id: userId,
+        ...(userId ? { profile_id: userId } : { guest: "true" }),
         studio_id: studioId,
       },
       automatic_payment_methods: { enabled: true },
@@ -195,6 +217,9 @@ export async function createGiftCardPaymentIntent(
     clientSecret: paymentIntent.client_secret,
     stripeAccountId,
     giftCardId: card.id,
+    // Private key to this card: lets a guest check the payment and download
+    // the voucher without an account.
+    accessToken: card.access_token as string,
     displayData: {
       name: `Gift card for ${input.recipientName}`,
       pricePounds: (amountPence / 100).toFixed(2),
