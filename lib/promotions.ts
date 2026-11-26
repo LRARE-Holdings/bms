@@ -16,7 +16,9 @@ export interface Promotion {
   name: string;
   starts_at: string;
   ends_at: string;
-  pack_discount_percent: number;
+  /** Exactly one of these is set: a percentage off, or a fixed amount off each pack. */
+  pack_discount_percent: number | null;
+  pack_discount_pence: number | null;
 }
 
 /** The promotion running right now for this studio, if any. Cached per request. */
@@ -25,7 +27,7 @@ export const getActivePromotion = cache(
     const now = new Date().toISOString();
     const { data, error } = await createAdminClient()
       .from("promotions")
-      .select("id, name, starts_at, ends_at, pack_discount_percent")
+      .select("id, name, starts_at, ends_at, pack_discount_percent, pack_discount_pence")
       .eq("studio_id", studioId)
       .lte("starts_at", now)
       .gt("ends_at", now)
@@ -46,7 +48,26 @@ export function promotedPackPence(
   promotion: Promotion | null
 ): number {
   if (!promotion) return pricePence;
-  return Math.round((pricePence * (100 - promotion.pack_discount_percent)) / 100);
+  if (promotion.pack_discount_pence) {
+    // A fixed amount off. Never takes a pack to nothing: a pack cheaper than
+    // the discount (none today) keeps its full price rather than going free.
+    return promotion.pack_discount_pence < pricePence
+      ? pricePence - promotion.pack_discount_pence
+      : pricePence;
+  }
+  if (promotion.pack_discount_percent) {
+    return Math.round((pricePence * (100 - promotion.pack_discount_percent)) / 100);
+  }
+  return pricePence;
+}
+
+/** "£10 off" or "20% off". */
+export function promotionOffer(promotion: Promotion): string {
+  if (promotion.pack_discount_pence) {
+    const p = promotion.pack_discount_pence;
+    return `£${p % 100 === 0 ? p / 100 : (p / 100).toFixed(2)} off`;
+  }
+  return `${promotion.pack_discount_percent ?? 0}% off`;
 }
 
 /** "Mon 30 Nov", in UK time. */

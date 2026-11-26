@@ -17,7 +17,9 @@ export interface InstructorProfile {
   id: string;
   name: string;
   firstName: string;
-  role: "Founder" | "Instructor";
+  /** The title shown above the name: the instructor's own, else Founder / Instructor. */
+  role: string;
+  isFounder: boolean;
   photoUrl: string | null;
   bio: string;
   /** Classes on the timetable in the next four weeks, most frequent first. */
@@ -117,7 +119,8 @@ export async function getInstructorProfiles(
       id: inst.id,
       name: inst.name,
       firstName: inst.name.split(" ")[0],
-      role: inst.profile_id && ownerIds.has(inst.profile_id) ? "Founder" : "Instructor",
+      role: inst.title?.trim() || (inst.profile_id && ownerIds.has(inst.profile_id) ? "Founder" : "Instructor"),
+      isFounder: !!inst.profile_id && ownerIds.has(inst.profile_id),
       photoUrl: getInstructorPhotoUrl(inst.photo_url),
       bio: (inst.bio ?? "").trim(),
       classes: [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([name]) => name),
@@ -127,5 +130,5 @@ export async function getInstructorProfiles(
   });
 
   // Founder first, then the order the studio added people.
-  return profiles.sort((a, b) => (a.role === "Founder" ? -1 : 0) - (b.role === "Founder" ? -1 : 0));
+  return profiles.sort((a, b) => (a.isFounder ? -1 : 0) - (b.isFounder ? -1 : 0));
 }

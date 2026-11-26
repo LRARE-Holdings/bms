@@ -333,10 +333,12 @@ export default async function HomePage() {
           The team
         </p>
         <h2 className="font-display text-[clamp(2rem,4vw,3.2rem)] font-normal text-cocoa leading-tight mb-3">
-          Meet your instructors
+          The dream team behind Burn <span aria-hidden>❤️‍🔥</span>
         </h2>
-        <p className="text-[0.92rem] text-warm-grey leading-relaxed max-w-lg mb-10">
-          Every class is led by a qualified, passionate instructor who knows your name.
+        <p className="text-[0.92rem] text-warm-grey leading-relaxed max-w-xl mb-10">
+          Behind every great studio is a team of people who share the same passion, energy and vision. Alongside our
+          founder, Lucy, we have two incredible instructors, Amelia and Jade, who each bring something special to the
+          Burn community.
         </p>
         <InstructorDeck profiles={instructorProfiles} />
       </section>

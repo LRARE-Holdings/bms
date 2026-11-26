@@ -27,12 +27,13 @@ function remaining(endsAt: number, now: number) {
 export default function PromotionBar({
   promotionId,
   label,
-  percent,
+  offer,
   endsAt,
 }: {
   promotionId: string;
   label: string;
-  percent: number;
+  /** "£10 off" or "20% off" */
+  offer: string;
   endsAt: string;
 }) {
   const end = new Date(endsAt).getTime();
@@ -81,7 +82,7 @@ export default function PromotionBar({
           {label}
         </span>
         <span className="font-display italic text-[1rem] text-wheat">
-          <b className="not-italic font-semibold text-gold">{percent}% off</b>
+          <b className="not-italic font-semibold text-gold">{offer}</b>
           <span className="hidden sm:inline"> every class pack</span>
           <span className="sm:hidden"> packs</span>
         </span>
