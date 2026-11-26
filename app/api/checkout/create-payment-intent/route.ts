@@ -8,7 +8,7 @@ import {
 } from "@/lib/checkout";
 import { getStudioId } from "@/lib/studio-context";
 import { createEventTicketPaymentIntent } from "@/lib/event-tickets";
-import { createGiftCardPaymentIntent, GIFT_NAME_MAX } from "@/lib/gift-cards";
+import { createGiftCardPaymentIntent, createGiftCardRequestPaymentIntent, GIFT_NAME_MAX } from "@/lib/gift-cards";
 
 const dropinSchema = z.object({
   type: z.literal("dropin"),
@@ -56,7 +56,15 @@ const giftCardSchema = z
     path: ["send_on"],
   });
 
+// Paying for a gift card the studio set up: identified by its private token.
+const giftRequestSchema = z.object({
+  type: z.literal("gift_card_request"),
+  gift_card_id: z.string().uuid(),
+  t: z.string().uuid(),
+});
+
 const schema = z.discriminatedUnion("type", [
+  giftRequestSchema,
   dropinSchema,
   packSchema,
   waitlistClaimSchema,
@@ -83,6 +91,12 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    if (parsed.data.type === "gift_card_request") {
+      return NextResponse.json(
+        await createGiftCardRequestPaymentIntent(studioId, parsed.data.gift_card_id, parsed.data.t)
+      );
+    }
+
     // Gift cards are the one thing a visitor can buy without an account.
     if (parsed.data.type === "gift_card") {
       const g = parsed.data;
