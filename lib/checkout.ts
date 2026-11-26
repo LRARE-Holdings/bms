@@ -1,4 +1,5 @@
 import Stripe from "stripe";
+import { getActivePromotion, promotedPackPence } from "@/lib/promotions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   getStripe,
@@ -327,10 +328,15 @@ export async function createPackPaymentIntent(
     stripeAccountId,
   });
 
+  // A running promotion (Black Friday etc.) lowers the price. Read here on the
+  // server at the moment of purchase, so the amount can't be set by the client.
+  const promotion = await getActivePromotion(studioId);
+  const amountPence = promotedPackPence(tier.price_pence, promotion);
+
   // Create PaymentIntent
   const paymentIntent = await stripe.paymentIntents.create(
     {
-      amount: tier.price_pence,
+      amount: amountPence,
       currency: "gbp",
       customer: customerId,
       receipt_email: profile?.email || undefined,
@@ -339,6 +345,12 @@ export async function createPackPaymentIntent(
         pack_tier_id: tierId,
         profile_id: userId,
         studio_id: studioId,
+        ...(promotion
+          ? {
+              promotion_id: promotion.id,
+              list_price_pence: String(tier.price_pence),
+            }
+          : {}),
       },
       automatic_payment_methods: { enabled: true },
     },
@@ -349,14 +361,14 @@ export async function createPackPaymentIntent(
     throw new Error("Failed to create payment intent");
   }
 
-  const perClassPounds = (tier.price_pence / tier.credits / 100).toFixed(2);
+  const perClassPounds = (amountPence / tier.credits / 100).toFixed(2);
 
   return {
     clientSecret: paymentIntent.client_secret,
     stripeAccountId,
     displayData: {
-      name: tier.name,
-      pricePounds: (tier.price_pence / 100).toFixed(2),
+      name: promotion ? `${tier.name} (${promotion.name} price)` : tier.name,
+      pricePounds: (amountPence / 100).toFixed(2),
       description: `${tier.credits} credits \u00b7 \u00a3${perClassPounds} per class`,
     },
   };

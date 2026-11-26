@@ -23,6 +23,16 @@ interface CheckoutModalProps {
   quantity?: number;
   /** For event_ticket, when claiming a waitlist offer */
   eventClaimToken?: string;
+  /** For gift_card */
+  gift?: {
+    tierId: string;
+    recipientName: string;
+    senderName: string;
+    recipientEmail: string | null;
+    sendOn: string | null;
+  };
+  /** For gift_card: called once the card is held, with its id */
+  onGiftCardCreated?: (giftCardId: string) => void;
   /** User profile id for polling */
   profileId: string;
 }
@@ -38,7 +48,9 @@ export default function CheckoutModal(props: CheckoutModalProps) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   // Event tickets are confirmed by id: the hold created for this checkout.
+  // Gift cards the same way.
   const [ticketId, setTicketId] = useState<string | null>(null);
+  const [giftCardId, setGiftCardId] = useState<string | null>(null);
 
   useEffect(() => {
     async function init() {
@@ -72,6 +84,16 @@ export default function CheckoutModal(props: CheckoutModalProps) {
             quantity: props.quantity ?? 1,
             ...(props.eventClaimToken ? { claim_token: props.eventClaimToken } : {}),
           };
+        } else if (props.type === "gift_card" && props.gift) {
+          body = {
+            type: "gift_card",
+            tier_id: props.gift.tierId,
+            recipient_name: props.gift.recipientName,
+            sender_name: props.gift.senderName,
+            ...(props.gift.recipientEmail
+              ? { recipient_email: props.gift.recipientEmail, send_on: props.gift.sendOn ?? "" }
+              : {}),
+          };
         } else {
           throw new Error("Invalid checkout type");
         }
@@ -92,6 +114,8 @@ export default function CheckoutModal(props: CheckoutModalProps) {
         setStripeAccountId(data.stripeAccountId ?? null);
         setDisplayData(data.displayData);
         setTicketId(data.ticketId ?? null);
+        setGiftCardId(data.giftCardId ?? null);
+        if (data.giftCardId) props.onGiftCardCreated?.(data.giftCardId);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to initialise payment");
       } finally {
@@ -174,6 +198,7 @@ export default function CheckoutModal(props: CheckoutModalProps) {
                 date={props.date}
                 tierId={props.tierId}
                 ticketId={ticketId}
+                giftCardId={giftCardId}
                 onClose={props.onClose}
                 onSuccess={props.onSuccess}
               />
@@ -194,6 +219,7 @@ function CheckoutModalForm({
   date,
   tierId,
   ticketId,
+  giftCardId,
   onClose,
   onSuccess,
 }: {
@@ -204,6 +230,7 @@ function CheckoutModalForm({
   date?: string;
   tierId?: string;
   ticketId?: string | null;
+  giftCardId?: string | null;
   onClose: () => void;
   onSuccess: () => void;
 }) {
@@ -257,6 +284,14 @@ function CheckoutModalForm({
           .eq("status", "active")
           .maybeSingle();
         found = !!data;
+      } else if (type === "gift_card" && giftCardId) {
+        const { data } = await supabase
+          .from("gift_cards")
+          .select("id")
+          .eq("id", giftCardId)
+          .eq("status", "paid")
+          .maybeSingle();
+        found = !!data;
       } else if (type === "event_ticket" && ticketId) {
         const { data } = await supabase
           .from("event_tickets")
@@ -282,7 +317,7 @@ function CheckoutModalForm({
       clearInterval(interval);
       clearTimeout(timeout);
     };
-  }, [polling, pollingStartedAt, type, scheduleId, date, tierId, ticketId, profileId, supabase]);
+  }, [polling, pollingStartedAt, type, scheduleId, date, tierId, ticketId, giftCardId, profileId, supabase]);
 
   // Trigger onSuccess after confirmation
   useEffect(() => {
@@ -294,7 +329,9 @@ function CheckoutModalForm({
             ? "Class pack purchased"
             : type === "event_ticket"
               ? "Tickets confirmed"
-              : "Membership activated";
+              : type === "gift_card"
+                ? "Gift card bought"
+                : "Membership activated";
       toast(label);
       const timer = setTimeout(() => onSuccess(), 1200);
       return () => clearTimeout(timer);
@@ -344,7 +381,9 @@ function CheckoutModalForm({
               ? "Your class pack is ready to use."
               : type === "event_ticket"
                 ? "You're in. Your confirmation is on its way by email."
-                : "Your membership is now active."}
+                : type === "gift_card"
+                  ? "Your voucher is on its way by email."
+                  : "Your membership is now active."}
         </p>
       </div>
     );

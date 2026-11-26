@@ -6,7 +6,10 @@ import Image from "next/image";
 import { createClient } from "@/lib/supabase/server";
 import { getStudioId } from "@/lib/auth";
 import ClassCard from "@/components/classes/class-card";
-import InstructorCard from "@/components/team/instructor-card";
+import InstructorDeck from "@/components/team/instructor-deck";
+import { getInstructorProfiles } from "@/lib/instructor-profiles";
+import GiftSection from "@/components/gift/gift-section";
+import { getGiftCardTiers } from "@/lib/gift-cards";
 import EventCard from "@/components/events/event-card";
 import TimetableView from "@/components/timetable/timetable-view";
 import HeroCanvas from "@/components/hero/hero-canvas";
@@ -15,6 +18,7 @@ import PriceTag from "@/components/pricing/price-tag";
 import { describeUpcomingDiscount } from "@/lib/pricing";
 import { ukDateStr } from "@/lib/date-utils";
 import { getEventAvailability, getEventMemberState } from "@/lib/event-tickets";
+import { getActivePromotion, promotedPackPence, formatPromotionEnd } from "@/lib/promotions";
 
 const EVENTS_SHOWN = 6;
 
@@ -48,9 +52,9 @@ export default async function HomePage() {
     { data: instructors },
     { data: packTiers },
     { data: membershipTiers },
-    { data: scheduleData },
     { data: studioSettings },
     { data: upcomingEvents },
+    promotion,
   ] = await Promise.all([
     supabase
       .from("classes")
@@ -61,6 +65,8 @@ export default async function HomePage() {
       .from("instructors")
       .select("*")
       .eq("studio_id", studioId)
+      .is("archived_at", null)
+      .eq("show_on_site", true)
       .order("created_at"),
     supabase
       .from("pack_tiers")
@@ -74,11 +80,6 @@ export default async function HomePage() {
       .eq("studio_id", studioId)
       .eq("is_active", true)
       .order("price_pence", { ascending: true }),
-    supabase
-      .from("schedule")
-      .select("instructor_id, classes(name), instructors(id)")
-      .eq("studio_id", studioId)
-      .eq("is_active", true),
     supabase
       .from("studios")
       .select("first_class_free_enabled")
@@ -96,7 +97,9 @@ export default async function HomePage() {
       .order("event_date")
       .order("start_time", { nullsFirst: true })
       .limit(EVENTS_SHOWN),
+    getActivePromotion(studioId),
   ]);
+  const promoEnds = promotion ? formatPromotionEnd(promotion.ends_at) : null;
 
   const firstClassFreeEnabled = studioSettings?.first_class_free_enabled ?? false;
 
@@ -112,21 +115,10 @@ export default async function HomePage() {
     user ? getEventMemberState(user.id, ticketedIds) : Promise.resolve({} as Awaited<ReturnType<typeof getEventMemberState>>),
   ]);
 
-  // Derive class tags per instructor from actual schedule data
-  const classTagsMap: Record<string, string[]> = {};
-  if (scheduleData) {
-    for (const slot of scheduleData) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const cls = Array.isArray(slot.classes) ? slot.classes[0] : (slot.classes as any);
-      const instructorId = slot.instructor_id;
-      if (!cls?.name || !instructorId) continue;
-
-      if (!classTagsMap[instructorId]) classTagsMap[instructorId] = [];
-      if (!classTagsMap[instructorId].includes(cls.name)) {
-        classTagsMap[instructorId].push(cls.name);
-      }
-    }
-  }
+  const [instructorProfiles, giftTiers] = await Promise.all([
+    getInstructorProfiles(studioId, (instructors as Instructor[]) ?? []),
+    getGiftCardTiers(studioId),
+  ]);
 
   const classCount = (classes as Class[])?.length ?? 0;
   const instructorCount = (instructors as Instructor[])?.length ?? 0;
@@ -134,7 +126,7 @@ export default async function HomePage() {
   return (
     <>
       {/* ═══ HERO ═══ */}
-      <section className="min-h-dvh relative flex flex-col items-center justify-center bg-cocoa overflow-hidden">
+      <section className="min-h-[calc(100dvh-var(--promo-bar-h,0px))] relative flex flex-col items-center justify-center bg-cocoa overflow-hidden">
         {/* Animated flowing gradients */}
         <div className="absolute inset-0">
           <HeroCanvas />
@@ -346,20 +338,7 @@ export default async function HomePage() {
         <p className="text-[0.92rem] text-warm-grey leading-relaxed max-w-lg mb-10">
           Every class is led by a qualified, passionate instructor who knows your name.
         </p>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {(instructors as Instructor[])?.map((instructor, i) => (
-            <div
-              key={instructor.id}
-              className="opacity-0 animate-fade-up"
-              style={{ animationDelay: `${i * 0.1}s`, animationDuration: "0.5s" }}
-            >
-              <InstructorCard
-                instructor={instructor}
-                classTags={classTagsMap[instructor.id]}
-              />
-            </div>
-          ))}
-        </div>
+        <InstructorDeck profiles={instructorProfiles} />
       </section>
 
       {/* ═══ TIMETABLE ═══ */}
@@ -424,40 +403,57 @@ export default async function HomePage() {
           {/* Pack & membership cards */}
           <div className="flex flex-col gap-4">
             {(packTiers as PackTier[])?.map((tier, i) => {
-              const perClass = (tier.price_pence / tier.credits / 100).toFixed(2);
+              const pricePence = promotedPackPence(tier.price_pence, promotion);
+              const perClass = (pricePence / tier.credits / 100).toFixed(2);
               const validityLabel =
                 tier.validity_days % 7 === 0
                   ? `${tier.validity_days / 7} weeks`
                   : `${tier.validity_days} days`;
               const isFirst = i === 0;
+              // During a promotion every pack card goes dark with the offer flag;
+              // otherwise the first card keeps its "Best value" treatment.
+              const dark = promotion !== null || isFirst;
 
               return (
                 <div
                   key={tier.id}
                   className={`rounded-2xl p-6 text-center flex-1 flex flex-col justify-center relative ${
-                    isFirst
-                      ? "bg-cocoa"
-                      : "bg-white border border-sand"
+                    promotion
+                      ? "bg-night border border-gold/40"
+                      : isFirst
+                        ? "bg-cocoa"
+                        : "bg-white border border-sand"
                   }`}
                 >
-                  {isFirst && (
-                    <div className="absolute -top-2.5 left-1/2 -translate-x-1/2 bg-ember text-white text-[0.6rem] font-semibold tracking-[0.1em] uppercase px-3 py-0.5 rounded-full">
-                      Best value
+                  {promotion ? (
+                    <div className="absolute -top-2.5 left-1/2 -translate-x-1/2 bg-gold text-night text-[0.58rem] font-bold tracking-[0.2em] uppercase px-3 py-0.5 rounded-full whitespace-nowrap">
+                      {promotion.name}
                     </div>
+                  ) : (
+                    isFirst && (
+                      <div className="absolute -top-2.5 left-1/2 -translate-x-1/2 bg-ember text-white text-[0.6rem] font-semibold tracking-[0.1em] uppercase px-3 py-0.5 rounded-full">
+                        Best value
+                      </div>
+                    )
                   )}
                   <h4
                     className={`font-display text-xl font-semibold mb-0.5 ${
-                      isFirst ? "text-wheat" : "text-cocoa"
+                      dark ? "text-wheat" : "text-cocoa"
                     }`}
                   >
                     {tier.name}
                   </h4>
+                  {promotion && (
+                    <p className="text-[0.84rem] text-warm-grey line-through decoration-ember mt-1">
+                      &pound;{(tier.price_pence / 100).toFixed(2)}
+                    </p>
+                  )}
                   <div
                     className={`font-display text-[2.2rem] font-light my-1 ${
-                      isFirst ? "text-wheat" : "text-cocoa"
+                      promotion ? "text-gold" : dark ? "text-wheat" : "text-cocoa"
                     }`}
                   >
-                    &pound;{(tier.price_pence / 100).toFixed(2)}
+                    &pound;{(pricePence / 100).toFixed(2)}
                   </div>
                   <p className="text-[0.72rem] text-warm-grey mb-0.5">
                     &pound;{perClass} per class
@@ -465,12 +461,22 @@ export default async function HomePage() {
                   <p className="text-[0.68rem] text-warm-grey">
                     Use within {validityLabel}
                   </p>
+                  {promotion && (
+                    <p className="text-[0.62rem] tracking-[0.08em] uppercase text-wheat/55 mt-2">
+                      Offer ends {promoEnds}
+                    </p>
+                  )}
                   <Link
-                    href="/signup"
+                    // Straight to checkout. Signed-out visitors are asked to log
+                    // in (or create an account) first and then come back here.
+                    // It used to send signed-in members to the signup form.
+                    href="/account/packs"
                     className={`block mt-4 py-2.5 rounded-full text-[0.72rem] font-semibold tracking-[0.06em] uppercase text-center border-[1.5px] transition-colors ${
-                      isFirst
-                        ? "border-gold text-gold bg-transparent hover:bg-gold hover:text-cocoa"
-                        : "border-cocoa text-cocoa bg-transparent hover:bg-cocoa hover:text-wheat"
+                      promotion
+                        ? "border-gold bg-gold text-night hover:bg-wheat hover:border-wheat"
+                        : isFirst
+                          ? "border-gold text-gold bg-transparent hover:bg-gold hover:text-cocoa"
+                          : "border-cocoa text-cocoa bg-transparent hover:bg-cocoa hover:text-wheat"
                     }`}
                   >
                     Buy pack
@@ -505,7 +511,7 @@ export default async function HomePage() {
                     {intervalLabel}
                   </p>
                   <Link
-                    href="/signup"
+                    href="/account/membership"
                     className="block mt-4 py-2.5 rounded-full text-[0.72rem] font-semibold tracking-[0.06em] uppercase text-center bg-cocoa text-wheat hover:bg-gold hover:text-cocoa transition-colors"
                   >
                     Subscribe
@@ -516,6 +522,11 @@ export default async function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* ═══ GIFT CARDS — only while at least one card has a price ═══ */}
+      {giftTiers.length > 0 && (
+        <GiftSection tiers={giftTiers} profileId={user?.id ?? null} today={ukDateStr()} />
+      )}
 
       {/* ═══ CTA BANNER — conditional on free class offer ═══ */}
       {firstClassFreeEnabled && (

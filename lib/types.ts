@@ -106,6 +106,8 @@ export interface Instructor {
   bio: string;
   photo_url: string | null;
   profile_id: string | null;
+  archived_at: string | null;
+  show_on_site: boolean;
   created_at: string;
 }
 
@@ -188,7 +190,7 @@ export interface Membership {
   created_at: string;
 }
 
-export type CheckoutType = "dropin" | "pack" | "membership" | "waitlist_claim" | "event_ticket";
+export type CheckoutType = "dropin" | "pack" | "membership" | "waitlist_claim" | "event_ticket" | "gift_card";
 
 // Composite types for joined queries
 export interface TimetableSlot {

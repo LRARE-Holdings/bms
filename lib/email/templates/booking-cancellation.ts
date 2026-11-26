@@ -55,7 +55,7 @@ export function bookingCancellationEmail(data: BookingCancellationData) {
     <p style="margin:0 0 8px;font-size:13px;color:${BRAND.warmGrey};">${creditNote}</p>
     <p style="margin:0;font-size:13px;color:${BRAND.warmGrey};">
       Want to rebook? Check the
-      <a href="https://burnmatstudio.co.uk/timetable" style="color:${BRAND.gold};text-decoration:none;">timetable</a>.
+      <a href="https://burnmatstudio.co.uk/#timetable" style="color:${BRAND.gold};text-decoration:none;">timetable</a>.
     </p>
   `;
 

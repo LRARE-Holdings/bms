@@ -8,6 +8,7 @@ import {
 } from "@/lib/checkout";
 import { getStudioId } from "@/lib/studio-context";
 import { createEventTicketPaymentIntent } from "@/lib/event-tickets";
+import { createGiftCardPaymentIntent, GIFT_NAME_MAX } from "@/lib/gift-cards";
 
 const dropinSchema = z.object({
   type: z.literal("dropin"),
@@ -35,11 +36,28 @@ const eventTicketSchema = z.object({
   claim_token: z.string().uuid().optional(),
 });
 
+const giftName = z.string().trim().min(1).max(GIFT_NAME_MAX);
+const giftCardSchema = z
+  .object({
+    type: z.literal("gift_card"),
+    tier_id: z.string().uuid(),
+    recipient_name: giftName,
+    sender_name: giftName,
+    // Blank means "send it to me only".
+    recipient_email: z.string().trim().email().max(254).nullable().optional(),
+    send_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  })
+  .refine((v) => !v.recipient_email || !!v.send_on, {
+    message: "Pick a date to send it on",
+    path: ["send_on"],
+  });
+
 const schema = z.discriminatedUnion("type", [
   dropinSchema,
   packSchema,
   waitlistClaimSchema,
   eventTicketSchema,
+  giftCardSchema,
 ]);
 
 export async function POST(request: NextRequest) {
@@ -109,6 +127,18 @@ export async function POST(request: NextRequest) {
         claimToken: parsed.data.claim_token,
       });
 
+      return NextResponse.json(result);
+    }
+
+    if (parsed.data.type === "gift_card") {
+      const g = parsed.data;
+      const result = await createGiftCardPaymentIntent(user.id, studioId, {
+        tierId: g.tier_id,
+        recipientName: g.recipient_name,
+        senderName: g.sender_name,
+        recipientEmail: g.recipient_email || null,
+        sendOn: g.recipient_email ? g.send_on ?? null : null,
+      });
       return NextResponse.json(result);
     }
 
