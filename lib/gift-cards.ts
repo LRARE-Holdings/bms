@@ -228,6 +228,85 @@ export async function createGiftCardPaymentIntent(
   };
 }
 
+/**
+ * Paying for a gift card the studio set up (the "pay" link Lucy emails from
+ * the dashboard). The card already exists with its price; this only makes,
+ * or reuses, the Stripe payment for it. From there the webhook treats it like
+ * any gift card bought on the site.
+ *
+ * Only a card that was requested by the studio, is still pending, and whose
+ * private token matches can be paid this way.
+ */
+export async function createGiftCardRequestPaymentIntent(studioId: string, giftCardId: string, token: string) {
+  const supabase = createAdminClient();
+  const stripe = getStripe();
+
+  const { data: card } = await supabase
+    .from("gift_cards")
+    .select("id, status, credits, amount_pence, recipient_name, buyer_email, requested_at, stripe_payment_intent_id, access_token, classes(name)")
+    .eq("id", giftCardId)
+    .eq("studio_id", studioId)
+    .eq("access_token", token)
+    .maybeSingle();
+  if (!card || !card.requested_at) throw new Error("We can't find that gift card.");
+  if (card.status === "paid" || card.status === "redeemed") throw new Error("This gift card has already been paid for.");
+  if (card.status !== "pending") throw new Error("This gift card is no longer available. Get in touch with the studio.");
+
+  const cls = (Array.isArray(card.classes) ? card.classes[0] : card.classes) as { name: string } | null;
+  const className = cls?.name ? cls.name.replace(/\s+/g, " ").trim() : null;
+  const stripeAccountId = await getStudioStripeAccount(studioId);
+  const opts = stripeAccountId ? { stripeAccount: stripeAccountId } : undefined;
+
+  // Opening the link twice shouldn't make two payments: reuse one that's
+  // still waiting to be paid.
+  let paymentIntent = null as Awaited<ReturnType<typeof stripe.paymentIntents.retrieve>> | null;
+  if (card.stripe_payment_intent_id) {
+    const existing = await stripe.paymentIntents.retrieve(card.stripe_payment_intent_id, opts);
+    if (existing.status === "succeeded" || existing.status === "processing") {
+      throw new Error("This gift card has already been paid for.");
+    }
+    if (existing.status !== "canceled" && existing.amount === card.amount_pence) paymentIntent = existing;
+  }
+  if (!paymentIntent) {
+    paymentIntent = await stripe.paymentIntents.create(
+      {
+        amount: card.amount_pence,
+        currency: "gbp",
+        receipt_email: card.buyer_email ?? undefined,
+        description: `Gift card: ${giftValue(card.credits, className)} for ${card.recipient_name}`,
+        metadata: {
+          type: "gift_card",
+          gift_card_id: card.id,
+          guest: "true",
+          requested: "true",
+          studio_id: studioId,
+        },
+        automatic_payment_methods: { enabled: true },
+      },
+      opts
+    );
+    const { error } = await supabase
+      .from("gift_cards")
+      .update({ stripe_payment_intent_id: paymentIntent.id })
+      .eq("id", card.id)
+      .eq("status", "pending");
+    if (error) throw new Error("Couldn't start the payment. Please try again.");
+  }
+  if (!paymentIntent.client_secret) throw new Error("Failed to create payment intent");
+
+  return {
+    clientSecret: paymentIntent.client_secret,
+    stripeAccountId,
+    giftCardId: card.id,
+    accessToken: card.access_token as string,
+    displayData: {
+      name: `Gift card for ${card.recipient_name}`,
+      pricePounds: (card.amount_pence / 100).toFixed(2),
+      description: className ? `${giftValue(1, className)} · that class only` : `${giftValue(card.credits)} · any class`,
+    },
+  };
+}
+
 export type RedeemOutcome =
   | "redeemed"
   | "not_found"

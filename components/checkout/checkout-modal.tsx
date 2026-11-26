@@ -34,6 +34,8 @@ interface CheckoutModalProps {
     recipientEmail: string | null;
     sendOn: string | null;
   };
+  /** For gift_card: paying for a card the studio already set up (its pay link) */
+  giftRequest?: { id: string; token: string };
   /** For gift_card: called once the card is held, with its id and private access token */
   onGiftCardCreated?: (giftCardId: string, accessToken: string) => void;
   /** User profile id for polling */
@@ -88,6 +90,8 @@ export default function CheckoutModal(props: CheckoutModalProps) {
             quantity: props.quantity ?? 1,
             ...(props.eventClaimToken ? { claim_token: props.eventClaimToken } : {}),
           };
+        } else if (props.type === "gift_card" && props.giftRequest) {
+          body = { type: "gift_card_request", gift_card_id: props.giftRequest.id, t: props.giftRequest.token };
         } else if (props.type === "gift_card" && props.gift) {
           body = {
             type: "gift_card",
