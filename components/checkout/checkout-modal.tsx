@@ -26,13 +26,16 @@ interface CheckoutModalProps {
   /** For gift_card */
   gift?: {
     tierId: string;
+    classId: string | null;
+    /** Guests only: where the voucher and receipt go. */
+    buyerEmail: string | null;
     recipientName: string;
     senderName: string;
     recipientEmail: string | null;
     sendOn: string | null;
   };
-  /** For gift_card: called once the card is held, with its id */
-  onGiftCardCreated?: (giftCardId: string) => void;
+  /** For gift_card: called once the card is held, with its id and private access token */
+  onGiftCardCreated?: (giftCardId: string, accessToken: string) => void;
   /** User profile id for polling */
   profileId: string;
 }
@@ -51,6 +54,7 @@ export default function CheckoutModal(props: CheckoutModalProps) {
   // Gift cards the same way.
   const [ticketId, setTicketId] = useState<string | null>(null);
   const [giftCardId, setGiftCardId] = useState<string | null>(null);
+  const [giftToken, setGiftToken] = useState<string | null>(null);
 
   useEffect(() => {
     async function init() {
@@ -88,6 +92,8 @@ export default function CheckoutModal(props: CheckoutModalProps) {
           body = {
             type: "gift_card",
             tier_id: props.gift.tierId,
+            ...(props.gift.classId ? { class_id: props.gift.classId } : {}),
+            ...(props.gift.buyerEmail ? { buyer_email: props.gift.buyerEmail } : {}),
             recipient_name: props.gift.recipientName,
             sender_name: props.gift.senderName,
             ...(props.gift.recipientEmail
@@ -115,7 +121,8 @@ export default function CheckoutModal(props: CheckoutModalProps) {
         setDisplayData(data.displayData);
         setTicketId(data.ticketId ?? null);
         setGiftCardId(data.giftCardId ?? null);
-        if (data.giftCardId) props.onGiftCardCreated?.(data.giftCardId);
+        setGiftToken(data.accessToken ?? null);
+        if (data.giftCardId) props.onGiftCardCreated?.(data.giftCardId, data.accessToken);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to initialise payment");
       } finally {
@@ -199,6 +206,7 @@ export default function CheckoutModal(props: CheckoutModalProps) {
                 tierId={props.tierId}
                 ticketId={ticketId}
                 giftCardId={giftCardId}
+                giftToken={giftToken}
                 onClose={props.onClose}
                 onSuccess={props.onSuccess}
               />
@@ -220,6 +228,7 @@ function CheckoutModalForm({
   tierId,
   ticketId,
   giftCardId,
+  giftToken,
   onClose,
   onSuccess,
 }: {
@@ -231,6 +240,7 @@ function CheckoutModalForm({
   tierId?: string;
   ticketId?: string | null;
   giftCardId?: string | null;
+  giftToken?: string | null;
   onClose: () => void;
   onSuccess: () => void;
 }) {
@@ -284,14 +294,11 @@ function CheckoutModalForm({
           .eq("status", "active")
           .maybeSingle();
         found = !!data;
-      } else if (type === "gift_card" && giftCardId) {
-        const { data } = await supabase
-          .from("gift_cards")
-          .select("id")
-          .eq("id", giftCardId)
-          .eq("status", "paid")
-          .maybeSingle();
-        found = !!data;
+      } else if (type === "gift_card" && giftCardId && giftToken) {
+        // Works for guests too: the card's private token, not a login.
+        const res = await fetch(`/api/gift/${giftCardId}/status?t=${giftToken}`, { cache: "no-store" });
+        const data = res.ok ? await res.json() : null;
+        found = data?.status === "paid" || data?.status === "redeemed";
       } else if (type === "event_ticket" && ticketId) {
         const { data } = await supabase
           .from("event_tickets")
@@ -317,7 +324,7 @@ function CheckoutModalForm({
       clearInterval(interval);
       clearTimeout(timeout);
     };
-  }, [polling, pollingStartedAt, type, scheduleId, date, tierId, ticketId, giftCardId, profileId, supabase]);
+  }, [polling, pollingStartedAt, type, scheduleId, date, tierId, ticketId, giftCardId, giftToken, profileId, supabase]);
 
   // Trigger onSuccess after confirmation
   useEffect(() => {
@@ -348,7 +355,12 @@ function CheckoutModalForm({
     const { error: submitError } = await stripe.confirmPayment({
       elements,
       confirmParams: {
-        return_url: `${window.location.origin}/account/checkout/success?type=${type}${scheduleId ? `&schedule_id=${scheduleId}` : ""}${date ? `&date=${date}` : ""}${tierId ? `&tier_id=${tierId}` : ""}`,
+        // Gift cards can be bought without an account, so after a bank check
+        // the buyer comes back to a public page rather than their account.
+        return_url:
+          type === "gift_card" && giftCardId && giftToken
+            ? `${window.location.origin}/gift/thanks?id=${giftCardId}&t=${giftToken}`
+            : `${window.location.origin}/account/checkout/success?type=${type}${scheduleId ? `&schedule_id=${scheduleId}` : ""}${date ? `&date=${date}` : ""}${tierId ? `&tier_id=${tierId}` : ""}`,
       },
       redirect: "if_required",
     });

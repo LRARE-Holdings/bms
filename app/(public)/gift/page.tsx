@@ -23,7 +23,7 @@ export default async function GiftClaimPage({
         <p className="text-[0.66rem] font-semibold tracking-[0.2em] uppercase text-gold mb-2">Gift card</p>
         <h1 className="font-display text-[2rem] font-semibold text-cocoa leading-tight mb-2">Claim your classes</h1>
         <p className="text-[0.88rem] text-warm-grey mb-6 leading-relaxed">
-          Enter the code from your voucher. The classes go straight onto your account and work for any class on the timetable.
+          Enter the code from your voucher and the classes go straight onto your account.
         </p>
 
         {user ? (

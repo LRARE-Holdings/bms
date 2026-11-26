@@ -49,9 +49,10 @@ export default function PackStatus({ packs }: { packs: ClassPackWithTier[] }) {
           year: "numeric",
         });
 
-        const packName =
-          pack.pack_tiers?.name ||
-          (pack.pack_type ? `${pack.pack_type} Class Pack` : "Class Pack");
+        const packName = pack.only_class
+          ? `${pack.only_class.name} gift (this class only)`
+          : pack.pack_tiers?.name ||
+            (pack.pack_type ? `${pack.pack_type} Class Pack` : "Class Pack");
 
         const pct = (pack.credits_remaining / pack.credits_total) * 100;
 

@@ -9,6 +9,7 @@ import type { Class, PackTier } from "@/lib/types";
 import PriceTag from "@/components/pricing/price-tag";
 import { describeUpcomingDiscount } from "@/lib/pricing";
 import { getActivePromotion, promotedPackPence, formatPromotionEnd, promotionOffer } from "@/lib/promotions";
+import { giftValue } from "@/lib/gift-cards";
 
 export const metadata = {
   title: "Class Packs | Burn Mat Studio",
@@ -31,7 +32,7 @@ export default async function PacksPage() {
     await Promise.all([
       supabase
         .from("class_packs")
-        .select("*, pack_tiers(name, credits)")
+        .select("*, pack_tiers(name, credits), only_class:classes!class_packs_only_class_id_fkey(name)")
         .eq("profile_id", user.id)
         .eq("studio_id", studioId)
         .gt("credits_remaining", 0)
@@ -53,7 +54,7 @@ export default async function PacksPage() {
       // migration) just mean an empty list.
       supabase
         .from("gift_cards")
-        .select("id, recipient_name, credits, status, recipient_email, send_on, recipient_emailed_at, created_at")
+        .select("id, recipient_name, credits, status, recipient_email, send_on, recipient_emailed_at, created_at, classes(name)")
         .eq("buyer_profile_id", user.id)
         .eq("studio_id", studioId)
         .in("status", ["paid", "redeemed"])
@@ -113,7 +114,7 @@ export default async function PacksPage() {
                 <div key={g.id} className="flex items-center justify-between gap-4 px-5 py-3 border-b border-sand last:border-b-0">
                   <div>
                     <p className="font-semibold text-[0.86rem] text-cocoa">
-                      {g.credits === 1 ? "1 class" : `${g.credits} classes`} for {g.recipient_name}
+                      {giftValue(g.credits, (g.classes as unknown as { name: string } | null)?.name)} for {g.recipient_name}
                     </p>
                     <p className="text-[0.72rem] text-warm-grey">{status}</p>
                   </div>

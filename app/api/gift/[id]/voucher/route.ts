@@ -1,30 +1,49 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
  * GET /api/gift/:id/voucher — the voucher PDF, for the person who bought it.
  *
- * RLS only returns a gift card to its buyer (or whoever claimed it), so the
- * lookup doubles as the permission check. The PDF itself is rendered by
- * forma-admin, the same file its emails attach.
+ * A signed-in buyer: RLS only returns a gift card to its buyer (or whoever
+ * claimed it), so the lookup doubles as the permission check. A guest buyer
+ * (no account) passes the card's private access token as ?t=. The PDF itself
+ * is rendered by forma-admin, the same file its emails attach.
  */
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+  const token = _request.nextUrl.searchParams.get("t");
+  let card: { id: string; recipient_name: string; status: string } | null = null;
 
-  const { data: card } = await supabase
-    .from("gift_cards")
-    .select("id, recipient_name, status")
-    .eq("id", id)
-    .eq("buyer_profile_id", user.id)
-    .maybeSingle();
+  if (token) {
+    if (!z.string().uuid().safeParse(id).success || !z.string().uuid().safeParse(token).success) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    const { data } = await createAdminClient()
+      .from("gift_cards")
+      .select("id, recipient_name, status")
+      .eq("id", id)
+      .eq("access_token", token)
+      .maybeSingle();
+    card = data;
+  } else {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+    const { data } = await supabase
+      .from("gift_cards")
+      .select("id, recipient_name, status")
+      .eq("id", id)
+      .eq("buyer_profile_id", user.id)
+      .maybeSingle();
+    card = data;
+  }
   if (!card || (card.status !== "paid" && card.status !== "redeemed")) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }

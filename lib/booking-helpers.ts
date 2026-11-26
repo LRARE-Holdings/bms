@@ -219,7 +219,7 @@ export async function findEligiblePack(
   // so we don't have to fight PostgREST's OR/IN syntax for the exclusion list.
   const { data: packs } = await supabase
     .from("class_packs")
-    .select("id, credits_remaining, pack_tier_id")
+    .select("id, credits_remaining, pack_tier_id, only_class_id")
     .eq("profile_id", userId)
     .eq("studio_id", studioId)
     .gt("credits_remaining", 0)
@@ -232,6 +232,9 @@ export async function findEligiblePack(
   }
 
   const eligiblePack = packs.find((p) => {
+    // A single-class gift card's pack pays for that class only.
+    const onlyClass = p.only_class_id as string | null;
+    if (onlyClass && onlyClass !== classId) return false;
     const tierId = p.pack_tier_id as string | null;
     if (!tierId) return true;
     return !excludedTierIds.includes(tierId);
