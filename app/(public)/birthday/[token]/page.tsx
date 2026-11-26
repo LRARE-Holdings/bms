@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStudioId } from "@/lib/studio-context";
 import { isUuid } from "@/lib/uuid";
@@ -41,12 +42,12 @@ export default async function BirthdayPage({
             This birthday treat link is not valid. It may have already been used
             or the URL may be incorrect.
           </p>
-          <a
+          <Link
             href="/"
             className="inline-block mt-5 px-8 py-2.5 bg-gold text-cocoa rounded-full text-[0.78rem] font-semibold tracking-[0.06em] uppercase hover:bg-wheat transition-colors"
           >
             Go to homepage
-          </a>
+          </Link>
         </div>
       </section>
     );
@@ -64,12 +65,12 @@ export default async function BirthdayPage({
             You&apos;ve already used your birthday treat. Check your bookings to
             see your confirmed classes.
           </p>
-          <a
+          <Link
             href="/account/bookings"
             className="inline-block mt-5 px-8 py-2.5 bg-gold text-cocoa rounded-full text-[0.78rem] font-semibold tracking-[0.06em] uppercase hover:bg-wheat transition-colors"
           >
             My bookings
-          </a>
+          </Link>
         </div>
       </section>
     );
@@ -88,12 +89,12 @@ export default async function BirthdayPage({
             Sorry, your birthday treat has expired. Keep an eye on your inbox
             next year for another one!
           </p>
-          <a
-            href="/timetable"
+          <Link
+            href="/#timetable"
             className="inline-block mt-5 px-8 py-2.5 bg-gold text-cocoa rounded-full text-[0.78rem] font-semibold tracking-[0.06em] uppercase hover:bg-wheat transition-colors"
           >
             Browse timetable
-          </a>
+          </Link>
         </div>
       </section>
     );
@@ -131,12 +132,15 @@ export default async function BirthdayPage({
           You have a free class waiting for you. Browse the timetable, pick any
           class you fancy, and book it on us.
         </p>
-        <a
-          href={`/timetable?birthday_token=${token}`}
+        <Link
+          // The timetable lives on the homepage; its booking popup reads the
+          // token from the address. (/timetable never existed, so this link
+          // 404'd and no birthday treat was ever redeemed.)
+          href={`/?birthday_token=${encodeURIComponent(token)}#timetable`}
           className="inline-block px-8 py-3 bg-gold text-cocoa rounded-full text-[0.78rem] font-semibold tracking-[0.06em] uppercase hover:bg-wheat hover:-translate-y-0.5 hover:shadow-[0_8px_30px_rgba(196,169,90,0.25)] transition-all duration-300"
         >
           Choose a class
-        </a>
+        </Link>
         <p className="text-[0.68rem] text-warm-grey mt-4">
           Valid until {expiryDisplay}
         </p>

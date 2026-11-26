@@ -30,7 +30,7 @@ export function packConfirmationEmail(data: PackConfirmationData) {
 
     <p style="margin:0;font-size:13px;color:${BRAND.warmGrey};">
       Book your first class from the
-      <a href="https://burnmatstudio.co.uk/timetable" style="color:${BRAND.gold};text-decoration:none;">timetable</a>.
+      <a href="https://burnmatstudio.co.uk/#timetable" style="color:${BRAND.gold};text-decoration:none;">timetable</a>.
     </p>
   `;
 

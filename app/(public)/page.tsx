@@ -467,9 +467,10 @@ export default async function HomePage() {
                     </p>
                   )}
                   <Link
-                    // During an offer, send people straight to checkout (it asks
-                    // signed-out visitors to log in first, then comes back).
-                    href={promotion ? "/account/packs" : "/signup"}
+                    // Straight to checkout. Signed-out visitors are asked to log
+                    // in (or create an account) first and then come back here.
+                    // It used to send signed-in members to the signup form.
+                    href="/account/packs"
                     className={`block mt-4 py-2.5 rounded-full text-[0.72rem] font-semibold tracking-[0.06em] uppercase text-center border-[1.5px] transition-colors ${
                       promotion
                         ? "border-gold bg-gold text-night hover:bg-wheat hover:border-wheat"
@@ -510,7 +511,7 @@ export default async function HomePage() {
                     {intervalLabel}
                   </p>
                   <Link
-                    href="/signup"
+                    href="/account/membership"
                     className="block mt-4 py-2.5 rounded-full text-[0.72rem] font-semibold tracking-[0.06em] uppercase text-center bg-cocoa text-wheat hover:bg-gold hover:text-cocoa transition-colors"
                   >
                     Subscribe
