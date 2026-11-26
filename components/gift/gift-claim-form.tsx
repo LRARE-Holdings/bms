@@ -7,7 +7,7 @@ export default function GiftClaimForm({ initialCode }: { initialCode: string }) 
   const [code, setCode] = useState(initialCode.toUpperCase());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [claimed, setClaimed] = useState<{ value: string; packExpiresAt: string | null } | null>(null);
+  const [claimed, setClaimed] = useState<{ value: string; packExpiresAt: string | null; classOnly: boolean } | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -21,7 +21,7 @@ export default function GiftClaimForm({ initialCode }: { initialCode: string }) 
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Something went wrong. Please try again.");
-      setClaimed({ value: data.value, packExpiresAt: data.packExpiresAt });
+      setClaimed({ value: data.value, packExpiresAt: data.packExpiresAt, classOnly: !!data.classOnly });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
     } finally {
@@ -37,7 +37,8 @@ export default function GiftClaimForm({ initialCode }: { initialCode: string }) 
       <div>
         <p className="font-display text-[1.5rem] text-cocoa mb-1">{claimed.value} added</p>
         <p className="text-[0.86rem] text-warm-grey mb-6">
-          {until ? `Use them by ${until}. ` : ""}Book any class and they come off automatically.
+          {until ? `Use ${claimed.classOnly ? "it" : "them"} by ${until}. ` : ""}
+          {claimed.classOnly ? "Book that class and it comes off automatically." : "Book any class and they come off automatically."}
         </p>
         <Link
           href="/#timetable"

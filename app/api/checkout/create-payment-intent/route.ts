@@ -41,6 +41,8 @@ const giftCardSchema = z
   .object({
     type: z.literal("gift_card"),
     tier_id: z.string().uuid(),
+    // The single-class card: which class it's for (its price comes from the class).
+    class_id: z.string().uuid().nullable().optional(),
     recipient_name: giftName,
     sender_name: giftName,
     // Blank means "send it to me only".
@@ -134,6 +136,7 @@ export async function POST(request: NextRequest) {
       const g = parsed.data;
       const result = await createGiftCardPaymentIntent(user.id, studioId, {
         tierId: g.tier_id,
+        classId: g.class_id ?? null,
         recipientName: g.recipient_name,
         senderName: g.sender_name,
         recipientEmail: g.recipient_email || null,

@@ -9,7 +9,7 @@ import ClassCard from "@/components/classes/class-card";
 import InstructorDeck from "@/components/team/instructor-deck";
 import { getInstructorProfiles } from "@/lib/instructor-profiles";
 import GiftSection from "@/components/gift/gift-section";
-import { getGiftCardTiers } from "@/lib/gift-cards";
+import { getGiftCardTiers, getGiftableClasses } from "@/lib/gift-cards";
 import EventCard from "@/components/events/event-card";
 import TimetableView from "@/components/timetable/timetable-view";
 import HeroCanvas from "@/components/hero/hero-canvas";
@@ -115,9 +115,10 @@ export default async function HomePage() {
     user ? getEventMemberState(user.id, ticketedIds) : Promise.resolve({} as Awaited<ReturnType<typeof getEventMemberState>>),
   ]);
 
-  const [instructorProfiles, giftTiers] = await Promise.all([
+  const [instructorProfiles, giftTiers, giftClasses] = await Promise.all([
     getInstructorProfiles(studioId, (instructors as Instructor[]) ?? []),
     getGiftCardTiers(studioId),
+    getGiftableClasses(studioId),
   ]);
 
   const classCount = (classes as Class[])?.length ?? 0;
@@ -527,7 +528,7 @@ export default async function HomePage() {
 
       {/* ═══ GIFT CARDS — only while at least one card has a price ═══ */}
       {giftTiers.length > 0 && (
-        <GiftSection tiers={giftTiers} profileId={user?.id ?? null} today={ukDateStr()} />
+        <GiftSection tiers={giftTiers} classes={giftClasses} profileId={user?.id ?? null} today={ukDateStr()} />
       )}
 
       {/* ═══ CTA BANNER — conditional on free class offer ═══ */}

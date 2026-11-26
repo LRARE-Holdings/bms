@@ -226,6 +226,8 @@ export interface BookingWithDetails extends Booking {
 
 export interface ClassPackWithTier extends ClassPack {
   pack_tiers: { name: string; credits: number } | null;
+  /** Set for packs from a single-class gift card. */
+  only_class?: { name: string } | null;
 }
 
 export type BirthdayTokenStatus = "active" | "used" | "expired";

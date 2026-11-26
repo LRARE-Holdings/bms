@@ -26,6 +26,7 @@ interface CheckoutModalProps {
   /** For gift_card */
   gift?: {
     tierId: string;
+    classId: string | null;
     recipientName: string;
     senderName: string;
     recipientEmail: string | null;
@@ -88,6 +89,7 @@ export default function CheckoutModal(props: CheckoutModalProps) {
           body = {
             type: "gift_card",
             tier_id: props.gift.tierId,
+            ...(props.gift.classId ? { class_id: props.gift.classId } : {}),
             recipient_name: props.gift.recipientName,
             sender_name: props.gift.senderName,
             ...(props.gift.recipientEmail

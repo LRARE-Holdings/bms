@@ -13,28 +13,53 @@ export interface GiftCardTier {
   id: string;
   name: string;
   credits: number;
-  price_pence: number;
+  /** null for a card priced by the class picked (see priced_by_class). */
+  price_pence: number | null;
+  /** The one-class card: the buyer picks a class and pays its drop-in price. */
+  priced_by_class: boolean;
   pack_validity_days: number;
   claim_months: number;
 }
 
+/** A class a single-class gift card can be bought for. */
+export interface GiftableClass {
+  id: string;
+  name: string;
+  price_pence: number;
+}
+
 export const GIFT_NAME_MAX = 30;
 
-/** Tiers on sale: active and priced. A tier with no price yet stays hidden. */
+/**
+ * Tiers on sale: active, and either priced or priced by the class picked.
+ * A tier with neither stays hidden.
+ */
 export async function getGiftCardTiers(studioId: string): Promise<GiftCardTier[]> {
   const { data, error } = await createAdminClient()
     .from("gift_card_tiers")
-    .select("id, name, credits, price_pence, pack_validity_days, claim_months")
+    .select("id, name, credits, price_pence, priced_by_class, pack_validity_days, claim_months")
     .eq("studio_id", studioId)
     .eq("is_active", true)
-    .not("price_pence", "is", null)
+    .or("price_pence.not.is.null,priced_by_class.eq.true")
     .order("sort_order");
   // Before the migration runs the table doesn't exist: show no gift cards.
   if (error) return [];
   return (data ?? []) as GiftCardTier[];
 }
 
-export function giftValue(credits: number): string {
+/** Every class, with its drop-in price, for the single-class card's dropdown. */
+export async function getGiftableClasses(studioId: string): Promise<GiftableClass[]> {
+  const { data } = await createAdminClient()
+    .from("classes")
+    .select("id, name, price_pence")
+    .eq("studio_id", studioId)
+    .order("name");
+  return ((data ?? []) as GiftableClass[]).map((c) => ({ ...c, name: c.name.replace(/\s+/g, " ").trim() }));
+}
+
+/** "5 classes", or "1 Barre class" for a single-class card. */
+export function giftValue(credits: number, className?: string | null): string {
+  if (className) return credits === 1 ? `1 ${className} class` : `${credits} ${className} classes`;
   return credits === 1 ? "1 class" : `${credits} classes`;
 }
 
@@ -48,6 +73,8 @@ function newCode(): string {
 
 export interface GiftPurchaseInput {
   tierId: string;
+  /** Required for the single-class card: the class it's for. */
+  classId: string | null;
   recipientName: string;
   senderName: string;
   recipientEmail: string | null;
@@ -68,13 +95,30 @@ export async function createGiftCardPaymentIntent(
 
   const { data: tier } = await supabase
     .from("gift_card_tiers")
-    .select("id, name, credits, price_pence, pack_validity_days, claim_months")
+    .select("id, name, credits, price_pence, priced_by_class, pack_validity_days, claim_months")
     .eq("id", input.tierId)
     .eq("studio_id", studioId)
     .eq("is_active", true)
-    .not("price_pence", "is", null)
     .maybeSingle();
-  if (!tier) throw new Error("That gift card isn't available.");
+  if (!tier || (!tier.priced_by_class && !tier.price_pence)) throw new Error("That gift card isn't available.");
+
+  // The single-class card costs whatever that class's drop-in costs, and its
+  // credit will only book that class. The price is read here, never trusted
+  // from the browser.
+  let amountPence = tier.price_pence as number;
+  let giftClass: { id: string; name: string } | null = null;
+  if (tier.priced_by_class) {
+    if (!input.classId) throw new Error("Pick which class the gift is for.");
+    const { data: cls } = await supabase
+      .from("classes")
+      .select("id, name, price_pence")
+      .eq("id", input.classId)
+      .eq("studio_id", studioId)
+      .maybeSingle();
+    if (!cls || !cls.price_pence) throw new Error("That class isn't available as a gift.");
+    amountPence = cls.price_pence;
+    giftClass = { id: cls.id, name: String(cls.name).replace(/\s+/g, " ").trim() };
+  }
 
   if (input.recipientEmail && input.sendOn && input.sendOn < ukDateStr()) {
     throw new Error("Pick today or a date in the future to send it.");
@@ -90,7 +134,8 @@ export async function createGiftCardPaymentIntent(
         tier_id: tier.id,
         code: newCode(),
         credits: tier.credits,
-        amount_pence: tier.price_pence,
+        amount_pence: amountPence,
+        class_id: giftClass?.id ?? null,
         pack_validity_days: tier.pack_validity_days,
         claim_months: tier.claim_months,
         buyer_profile_id: userId,
@@ -121,11 +166,11 @@ export async function createGiftCardPaymentIntent(
 
   const paymentIntent = await stripe.paymentIntents.create(
     {
-      amount: tier.price_pence,
+      amount: amountPence,
       currency: "gbp",
       customer: customerId,
       receipt_email: profile?.email || undefined,
-      description: `Gift card: ${giftValue(tier.credits)} for ${input.recipientName}`,
+      description: `Gift card: ${giftValue(tier.credits, giftClass?.name)} for ${input.recipientName}`,
       metadata: {
         type: "gift_card",
         gift_card_id: card.id,
@@ -152,8 +197,8 @@ export async function createGiftCardPaymentIntent(
     giftCardId: card.id,
     displayData: {
       name: `Gift card for ${input.recipientName}`,
-      pricePounds: (tier.price_pence / 100).toFixed(2),
-      description: `${giftValue(tier.credits)} · any class`,
+      pricePounds: (amountPence / 100).toFixed(2),
+      description: giftClass ? `${giftValue(1, giftClass.name)} · that class only` : `${giftValue(tier.credits)} · any class`,
     },
   };
 }
@@ -175,8 +220,20 @@ export async function redeemGiftCard(studioId: string, code: string, profileId: 
   if (error) throw new Error(error.message);
   const row = (Array.isArray(data) ? data[0] : data) as {
     outcome: RedeemOutcome;
+    class_pack_id: string | null;
     credits: number | null;
     pack_expires_at: string | null;
   };
-  return row;
+  // A single-class card's pack names its class, for "1 Barre class added".
+  let className: string | null = null;
+  if (row.outcome === "redeemed" && row.class_pack_id) {
+    const { data: pack } = await createAdminClient()
+      .from("class_packs")
+      .select("only_class:classes!class_packs_only_class_id_fkey(name)")
+      .eq("id", row.class_pack_id)
+      .maybeSingle();
+    const only = (Array.isArray(pack?.only_class) ? pack?.only_class[0] : pack?.only_class) as { name: string } | null | undefined;
+    className = only?.name ? only.name.replace(/\s+/g, " ").trim() : null;
+  }
+  return { ...row, className };
 }

@@ -33,7 +33,8 @@ export async function POST(request: NextRequest) {
     }
     return NextResponse.json({
       credits: result.credits,
-      value: giftValue(result.credits ?? 0),
+      value: giftValue(result.credits ?? 0, result.className),
+      classOnly: !!result.className,
       packExpiresAt: result.pack_expires_at,
     });
   } catch (err) {

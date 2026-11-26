@@ -56,7 +56,7 @@ export default function BookingModal({
             .limit(1),
           supabase
             .from("class_packs")
-            .select("credits_remaining, pack_tier_id")
+            .select("credits_remaining, pack_tier_id, only_class_id")
             .eq("profile_id", user.id)
             .eq("studio_id", studioId)
             .gt("credits_remaining", 0)
@@ -104,6 +104,9 @@ export default function BookingModal({
 
         const eligible = userPacks
           .filter((p) => {
+            // A single-class gift card's pack only counts for its own class.
+            const onlyClass = p.only_class_id as string | null;
+            if (onlyClass && onlyClass !== slot.class_id) return false;
             const tierId = p.pack_tier_id as string | null;
             if (!tierId) return true;
             return !excludedTierIds.has(tierId);
