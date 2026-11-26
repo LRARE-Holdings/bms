@@ -11,6 +11,7 @@
   --color-warm-grey: #8A8070;
   --color-ember: #D4713A;
   --color-blush: #E8936A;
+  --color-night: #12100E;
   --color-white: #FFFFFF;
 
   --font-display: "Cormorant Garamond", Georgia, serif;
@@ -27,6 +28,7 @@
   --animate-slide-up: slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   --animate-shimmer: shimmer 1.8s ease-in-out infinite;
   --animate-progress-fill: progressFill 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  --animate-arrow-nudge: arrowNudge 1.4s ease-in-out infinite;
 }
 
 @keyframes fadeUp {
@@ -210,4 +212,57 @@ body {
 
 .prose-burn strong {
   color: var(--color-cocoa);
+}
+
+/* ─── Instructor deck (components/team/instructor-deck.tsx) ─────────────────
+   Cards stack in one grid cell. data-rel says where each sits: 0 on top,
+   1 and 2 peeking out behind, "gone" swiped off to the left, "back" hidden at
+   the bottom of the pile. */
+.instructor-deck {
+  --peek-x: 44px;
+  --peek-y: 0px;
+  --peek-r: 1.6deg;
+  padding-right: calc(var(--peek-x) * 2);
+}
+.deck-card {
+  transform-origin: 50% 100%;
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease;
+}
+.deck-card[data-rel="0"] { z-index: 30; cursor: grab; }
+.deck-card[data-rel="0"].deck-dragging { transition: none; cursor: grabbing; }
+.deck-card[data-rel="1"] { z-index: 20; transform: translate(var(--peek-x), var(--peek-y)) scale(0.95) rotate(var(--peek-r)); }
+.deck-card[data-rel="2"] { z-index: 10; transform: translate(calc(var(--peek-x) * 2), calc(var(--peek-y) * 2)) scale(0.9) rotate(calc(var(--peek-r) * 2)); }
+.deck-card[data-rel="gone"] { z-index: 5; transform: translateX(-115%) rotate(-7deg); opacity: 0; }
+.deck-card[data-rel="back"] { z-index: 1; transform: translate(calc(var(--peek-x) * 2), calc(var(--peek-y) * 2)) scale(0.86); opacity: 0; }
+.deck-card:not([data-rel="0"]) .deck-body > * { opacity: 0; transition: opacity 0.2s; }
+.deck-card[data-rel="0"] .deck-body > * { opacity: 1; transition: opacity 0.35s 0.15s; }
+
+@media (max-width: 859px) {
+  .instructor-deck {
+    --peek-x: 9px;
+    --peek-y: 7px;
+    --peek-r: 0deg;
+    padding-right: 18px;
+    padding-bottom: 14px;
+  }
+  .deck-card[data-rel="gone"] { transform: translateX(-118%) rotate(-5deg); }
+  .deck-card.deck-nudge { animation: deckNudge 1.1s cubic-bezier(0.36, 0.07, 0.19, 0.97); }
+}
+
+@keyframes deckNudge {
+  0% { transform: none; }
+  35% { transform: translateX(-46px) rotate(-3deg); }
+  60% { transform: translateX(6px) rotate(0.5deg); }
+  80% { transform: translateX(-4px); }
+  100% { transform: none; }
+}
+
+@keyframes arrowNudge {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deck-card { transition: opacity 0.2s; }
+  .deck-card.deck-nudge { animation: none; }
 }

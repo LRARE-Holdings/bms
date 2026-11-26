@@ -1,0 +1,254 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import CheckoutModal from "@/components/checkout/checkout-modal";
+import type { GiftCardTier } from "@/lib/gift-cards";
+
+const NAME_MAX = 30;
+
+function giftValue(credits: number) {
+  return credits === 1 ? "1 class" : `${credits} classes`;
+}
+
+function weeks(days: number) {
+  return days % 7 === 0 ? `${days / 7} weeks` : `${days} days`;
+}
+
+function claimByDate(months: number) {
+  const d = new Date();
+  d.setMonth(d.getMonth() + months);
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/London" });
+}
+
+/** Christmas Day if it's still ahead, otherwise today. */
+function defaultSendOn(today: string) {
+  const xmas = `${today.slice(0, 4)}-12-25`;
+  return today <= xmas ? xmas : today;
+}
+
+/**
+ * Homepage gift card section. Lucy's voucher fills in as the buyer types, so
+ * what they see is what gets printed. Buying needs an account (like every
+ * other purchase on the site); signed-out visitors are sent to log in first.
+ */
+export default function GiftSection({
+  tiers,
+  profileId,
+  today,
+}: {
+  tiers: GiftCardTier[];
+  profileId: string | null;
+  /** UK date, YYYY-MM-DD, from the server */
+  today: string;
+}) {
+  const [tierId, setTierId] = useState(tiers[0]?.id ?? "");
+  const [to, setTo] = useState("");
+  const [from, setFrom] = useState("");
+  const [email, setEmail] = useState("");
+  const [sendOn, setSendOn] = useState(defaultSendOn(today));
+  const [checkout, setCheckout] = useState<null | {
+    tierId: string;
+    recipientName: string;
+    senderName: string;
+    recipientEmail: string | null;
+    sendOn: string | null;
+  }>(null);
+  const [giftCardId, setGiftCardId] = useState<string | null>(null);
+  const [bought, setBought] = useState<{ id: string; to: string } | null>(null);
+  const [formError, setFormError] = useState("");
+
+  const tier = tiers.find((t) => t.id === tierId) ?? tiers[0];
+  const claimBy = useMemo(() => claimByDate(tier?.claim_months ?? 6), [tier?.claim_months]);
+
+  if (!tier) return null;
+
+  function buy() {
+    if (!to.trim() || !from.trim()) {
+      setFormError("Add who it's to and who it's from.");
+      return;
+    }
+    if (email.trim() && !sendOn) {
+      setFormError("Pick a date to send it on.");
+      return;
+    }
+    setFormError("");
+    setCheckout({
+      tierId: tier.id,
+      recipientName: to.trim(),
+      senderName: from.trim(),
+      recipientEmail: email.trim() || null,
+      sendOn: email.trim() ? sendOn : null,
+    });
+  }
+
+  const input =
+    "w-full bg-white/5 border border-wheat/20 rounded-[10px] px-[13px] py-[11px] text-wheat text-[0.9rem] font-medium outline-none focus:border-gold focus:bg-white/[0.07] placeholder:text-wheat/30 [color-scheme:dark]";
+  const label = "block text-[0.6rem] font-semibold tracking-[0.16em] uppercase text-wheat/60 mb-1.5";
+
+  return (
+    <section id="gift" className="bg-cocoa py-20 relative overflow-hidden">
+      <div
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background:
+            "radial-gradient(ellipse 50% 50% at 85% 0%, rgba(122,18,18,0.45), transparent 60%), radial-gradient(ellipse 50% 60% at 0% 100%, rgba(196,169,90,0.12), transparent 60%)",
+        }}
+      />
+      <div className="relative px-5 md:px-8 max-w-[1100px] mx-auto">
+        <p className="text-[0.66rem] font-semibold tracking-[0.2em] uppercase text-gold mb-2">Gift cards</p>
+        <h2 className="font-display text-[clamp(2rem,4vw,3.2rem)] font-normal text-wheat leading-tight mb-3">
+          Give someone <em className="text-gold">the burn.</em>
+        </h2>
+        <p className="text-[0.92rem] text-wheat/65 leading-relaxed max-w-lg">
+          Choose a card and add their name. They get {tier.claim_months} months to claim it and can spend it on any class on the
+          timetable.
+        </p>
+
+        <div className="grid grid-cols-1 lg:grid-cols-[380px_1fr] gap-8 mt-10 items-start">
+          <div>
+            <div role="radiogroup" aria-label="Gift card" className="flex flex-col gap-2.5">
+              {tiers.map((t) => {
+                const on = t.id === tier.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => setTierId(t.id)}
+                    className={`flex items-center gap-4 w-full text-left px-[18px] py-4 rounded-[14px] border transition-colors ${
+                      on ? "border-gold bg-gold/10" : "border-wheat/20 bg-white/[0.03] hover:border-gold/50"
+                    }`}
+                  >
+                    <span className={`relative w-4 h-4 rounded-full border-[1.5px] flex-none ${on ? "border-gold" : "border-wheat/40"}`}>
+                      {on && <span className="absolute inset-[3px] rounded-full bg-gold" />}
+                    </span>
+                    <span className="flex-1">
+                      <b className="block font-display text-[1.3rem] font-medium text-wheat">{t.name}</b>
+                      <small className="text-[0.72rem] text-wheat/55">
+                        Any class · {weeks(t.pack_validity_days)} once claimed
+                      </small>
+                    </span>
+                    <span className="font-display text-[1.5rem] text-gold">&pound;{(t.price_pence / 100).toFixed(2)}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3.5 mt-[22px]">
+              <div>
+                <label htmlFor="gift-to" className={label}>To</label>
+                <input id="gift-to" value={to} maxLength={NAME_MAX} onChange={(e) => setTo(e.target.value)} placeholder="Their name" className={input} autoComplete="off" />
+              </div>
+              <div>
+                <label htmlFor="gift-from" className={label}>From</label>
+                <input id="gift-from" value={from} maxLength={NAME_MAX} onChange={(e) => setFrom(e.target.value)} placeholder="Your name" className={input} autoComplete="off" />
+              </div>
+              <div className="col-span-2">
+                <label htmlFor="gift-email" className={label}>Their email (optional)</label>
+                <input id="gift-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" className={input} />
+                <p className="text-[0.7rem] text-wheat/45 mt-1.5 leading-relaxed">Leave this blank and the voucher comes to you only.</p>
+              </div>
+              {email.trim() && (
+                <div className="col-span-2">
+                  <label htmlFor="gift-date" className={label}>Send to them on</label>
+                  <input id="gift-date" type="date" min={today} value={sendOn} onChange={(e) => setSendOn(e.target.value)} className={input} />
+                  <p className="text-[0.7rem] text-wheat/45 mt-1.5 leading-relaxed">We email it that morning. You get your copy as soon as you pay.</p>
+                </div>
+              )}
+
+              {formError && <p className="col-span-2 text-[0.78rem] text-blush">{formError}</p>}
+
+              {bought ? (
+                <div className="col-span-2 rounded-[14px] border border-gold/40 bg-gold/10 px-5 py-4">
+                  <p className="text-[0.86rem] text-wheat mb-2">
+                    Done. The voucher for {bought.to} is on its way to your inbox.
+                  </p>
+                  <a href={`/api/gift/${bought.id}/voucher`} className="text-[0.7rem] font-semibold tracking-[0.1em] uppercase text-gold border-b border-gold/50 hover:text-wheat hover:border-wheat transition-colors">
+                    Download the PDF
+                  </a>
+                </div>
+              ) : profileId ? (
+                <button
+                  type="button"
+                  onClick={buy}
+                  className="col-span-2 mt-1.5 py-[15px] rounded-full bg-gold text-cocoa text-[0.78rem] font-semibold tracking-[0.08em] uppercase hover:bg-wheat hover:-translate-y-px transition-all duration-300"
+                >
+                  Buy gift card · &pound;{(tier.price_pence / 100).toFixed(2)}
+                </button>
+              ) : (
+                <Link
+                  href="/login?next=/%23gift"
+                  className="col-span-2 mt-1.5 py-[15px] text-center rounded-full bg-gold text-cocoa text-[0.78rem] font-semibold tracking-[0.08em] uppercase hover:bg-wheat transition-colors"
+                >
+                  Log in to buy · &pound;{(tier.price_pence / 100).toFixed(2)}
+                </Link>
+              )}
+            </div>
+          </div>
+
+          {/* The voucher as it will print. Field positions match forma-admin's PDF renderer. */}
+          <div className="lg:sticky lg:top-24">
+            <div
+              className="relative w-full aspect-[1748/1240] rounded-[10px] overflow-hidden shadow-[0_30px_80px_rgba(0,0,0,0.45),0_0_0_1px_rgba(223,208,165,0.08)] -rotate-[1.2deg] hover:rotate-0 transition-transform duration-700 [container-type:inline-size]"
+              aria-label="Preview of the gift voucher"
+              role="img"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/gift/voucher-template.webp" alt="" className="absolute inset-0 w-full h-full" />
+              {[
+                { text: to || "Their name", left: "5.03%", top: "69.2%", w: "22.6%", size: "4.1cqw", ghost: !to },
+                { text: from || "Your name", left: "33.98%", top: "69.2%", w: "26.9%", size: "4.1cqw", ghost: !from },
+                { text: giftValue(tier.credits), left: "5.03%", top: "85.97%", w: "22.6%", size: "3.43cqw", ghost: false },
+                { text: claimBy, left: "33.98%", top: "85.97%", w: "26.9%", size: "3.43cqw", ghost: false },
+              ].map((f, i) => (
+                <div
+                  key={i}
+                  className="absolute flex items-end font-display italic font-semibold whitespace-nowrap overflow-hidden text-ellipsis leading-[1.2]"
+                  style={{ left: f.left, top: f.top, width: f.w, height: `calc(${f.size} * 1.2)`, fontSize: f.size, color: f.ghost ? "rgba(59,10,10,0.3)" : "#3B0A0A" }}
+                >
+                  {f.text}
+                </div>
+              ))}
+              <div className="absolute left-[2.86%] right-[36.38%] top-[97.3%] flex justify-between font-body font-semibold uppercase text-[1.03cqw] tracking-[0.22em] text-[#F8E6AE]">
+                <span>Code&nbsp;&nbsp;BURN-····-····</span>
+                <span>Claim at burnmatstudio.co.uk/gift</span>
+              </div>
+            </div>
+            <p className="mt-[18px] text-[0.72rem] text-wheat/50 text-center">
+              This is the PDF they get. The code arrives once you&apos;ve paid.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-12 pt-8 border-t border-wheat/10">
+          {[
+            "They open the link in the email or type the code at burnmatstudio.co.uk/gift.",
+            "They sign in or create an account. Their pack starts that day.",
+            "They book any class with their credits, the same as a normal pack.",
+          ].map((t, i) => (
+            <div key={i} className="text-[0.82rem] text-wheat/70 leading-relaxed">
+              <b className="block font-display text-[2rem] font-light text-gold leading-none mb-1.5">{i + 1}</b>
+              {t}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {checkout && profileId && (
+        <CheckoutModal
+          type="gift_card"
+          gift={checkout}
+          profileId={profileId}
+          onGiftCardCreated={setGiftCardId}
+          onClose={() => setCheckout(null)}
+          onSuccess={() => {
+            if (giftCardId) setBought({ id: giftCardId, to: checkout.recipientName });
+            setCheckout(null);
+          }}
+        />
+      )}
+    </section>
+  );
+}

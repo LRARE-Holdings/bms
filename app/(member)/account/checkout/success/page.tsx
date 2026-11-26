@@ -42,6 +42,12 @@ export default async function CheckoutSuccessPage({
       href: "/account/events",
       label: "View my tickets",
     },
+    gift_card: {
+      title: "Gift card bought",
+      message: "We've emailed you the voucher. You can download it again from your packs page.",
+      href: "/account/packs",
+      label: "View gift cards",
+    },
     membership: {
       title: "Membership active",
       message: "Your membership is now active. You can book classes at no extra cost.",
