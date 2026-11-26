@@ -71,7 +71,7 @@ export default function GiftSection({
   const [formError, setFormError] = useState("");
 
   const tier = tiers.find((t) => t.id === tierId) ?? tiers[0];
-  const claimBy = useMemo(() => claimByDate(today, tier?.claim_months ?? 6), [today, tier?.claim_months]);
+  const claimBy = useMemo(() => claimByDate(today, tier?.claim_months ?? 12), [today, tier?.claim_months]);
 
   if (!tier) return null;
 
@@ -128,7 +128,7 @@ export default function GiftSection({
           Give someone <em className="text-gold">the burn.</em>
         </h2>
         <p className="text-[0.92rem] text-wheat/65 leading-relaxed max-w-lg">
-          Give a single class or a pack of five or ten, and add their name. They get {tier.claim_months} months to claim it.
+          Give a single class or a pack of five or ten, and add their name. They get {tier.claim_months === 12 ? "a year" : `${tier.claim_months} months`} to claim it.
         </p>
 
         <div className="grid grid-cols-1 lg:grid-cols-[380px_1fr] gap-8 mt-10 items-start">
