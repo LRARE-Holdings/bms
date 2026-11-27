@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { z } from "zod";
+import { logEvent } from "@/lib/monitor/report-error";
 import { createClient } from "@/lib/supabase/server";
 import {
   createDropinPaymentIntent,
@@ -72,7 +73,41 @@ const schema = z.discriminatedUnion("type", [
   giftCardSchema,
 ]);
 
+/**
+ * Every checkout that gets as far as a Stripe payment is logged for the
+ * status page's checkout breakdown, keyed by the payment id so the webhook's
+ * side of the same payment lines up with it.
+ */
 export async function POST(request: NextRequest) {
+  const started = Date.now();
+  const requestId = request.headers.get("x-request-id");
+  const response = await startPayment(request);
+  if (response.ok) {
+    const copy = response.clone();
+    after(async () => {
+      const body = (await copy.json().catch(() => null)) as {
+        clientSecret?: string;
+        displayData?: { name?: string; pricePounds?: string; description?: string };
+      } | null;
+      const paymentId = body?.clientSecret?.split("_secret_")[0];
+      if (!paymentId) return;
+      await logEvent({
+        app: "public",
+        category: "checkout",
+        event: "started",
+        message: [body?.displayData?.name, body?.displayData?.description].filter(Boolean).join(" · "),
+        correlation: paymentId,
+        requestId,
+        path: "/api/checkout/create-payment-intent",
+        durationMs: Date.now() - started,
+        data: { price: body?.displayData?.pricePounds ?? null },
+      });
+    });
+  }
+  return response;
+}
+
+async function startPayment(request: NextRequest) {
   const supabase = await createClient();
   const studioId = await getStudioId();
 
