@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -200,13 +200,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    await notifyBooking({
+    // Sent after the response: the member shouldn't wait for the email to go.
+    // notifyBooking logs its own failures.
+    after(() => notifyBooking({
       studioId,
       profileId: user.id,
       scheduleId: schedule_id,
       date,
       paymentMethod: "complimentary",
-    });
+    }));
 
     return NextResponse.json({ success: true });
   } catch (err) {

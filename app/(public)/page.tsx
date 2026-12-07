@@ -108,12 +108,11 @@ export default async function HomePage() {
   const events = (upcomingEvents as StudioEvent[] | null) ?? [];
   const ticketedIds = events.filter((e) => e.tickets_enabled).map((e) => e.id);
   const user = await getUser();
-  const [eventAvailability, eventMemberState] = await Promise.all([
+  // One batch rather than two: each wait on the database costs 0.5-2s on
+  // Supabase Free.
+  const [eventAvailability, eventMemberState, instructorProfiles, giftTiers, giftClasses] = await Promise.all([
     getEventAvailability(ticketedIds),
     user ? getEventMemberState(user.id, ticketedIds) : Promise.resolve({} as Awaited<ReturnType<typeof getEventMemberState>>),
-  ]);
-
-  const [instructorProfiles, giftTiers, giftClasses] = await Promise.all([
     getInstructorProfiles(studioId, (instructors as Instructor[]) ?? []),
     getGiftCardTiers(studioId),
     getGiftableClasses(studioId),

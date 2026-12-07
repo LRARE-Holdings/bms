@@ -32,7 +32,8 @@ export const getUser = cache(async (): Promise<SessionUser | null> => {
   return { id: claims.sub, email: typeof claims.email === "string" ? claims.email : undefined };
 });
 
-export async function getUserRole(): Promise<UserRole | null> {
+// Layouts and pages both ask; cache() makes it one database call per request.
+export const getUserRole = cache(async (): Promise<UserRole | null> => {
   const user = await getUser();
   if (!user) return null;
   const supabase = await createClient();
@@ -46,7 +47,7 @@ export async function getUserRole(): Promise<UserRole | null> {
     .single();
 
   return (data?.role as UserRole) ?? null;
-}
+});
 
 export async function requireAuth() {
   const user = await getUser();

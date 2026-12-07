@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -26,15 +26,32 @@ export async function POST(request: NextRequest) {
     const supabase = await createClient();
     const studioId = await getStudioId();
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const body = await request.json().catch(() => null);
+    const parsed = schema.safeParse(body);
+
+    // Each wait on the database costs 0.5-2s on Supabase Free, so the read-only
+    // checks below run together and their results are checked in the same
+    // order as before. Nothing is written until all of them pass.
+    const [
+      {
+        data: { user },
+      },
+      slotResult,
+    ] = await Promise.all([
+      supabase.auth.getUser(),
+      parsed.success
+        ? supabase
+            .from("schedule")
+            .select(BOOKABLE_SLOT_COLUMNS)
+            .eq("id", parsed.data.schedule_id)
+            .eq("studio_id", studioId)
+            .single()
+        : Promise.resolve({ data: null }),
+    ]);
     if (!user) {
       return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
     }
 
-    const body = await request.json();
-    const parsed = schema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid input", details: parsed.error.flatten().fieldErrors },
@@ -43,14 +60,7 @@ export async function POST(request: NextRequest) {
     }
 
     const { schedule_id, date } = parsed.data;
-
-    // Fetch schedule slot with class info
-    const { data: scheduleSlot } = await supabase
-      .from("schedule")
-      .select(BOOKABLE_SLOT_COLUMNS)
-      .eq("id", schedule_id)
-      .eq("studio_id", studioId)
-      .single();
+    const scheduleSlot = slotResult.data;
 
     if (!scheduleSlot) {
       return NextResponse.json({ error: "Schedule slot not found" }, { status: 404 });
@@ -79,39 +89,34 @@ export async function POST(request: NextRequest) {
 
     const admin = createAdminClient();
 
-    if (
-      await isClassSkipped(
-        admin,
-        studioId,
-        schedule_id,
-        date,
-        scheduleSlot.start_time
-      )
-    ) {
+    const [skipped, bookingCount, maxCapacity, { data: existingBooking }, packResult] =
+      await Promise.all([
+        isClassSkipped(admin, studioId, schedule_id, date, scheduleSlot.start_time),
+        getBookingCount(admin, schedule_id, date, studioId),
+        getClassCapacity(studioId, scheduleSlot.class_id),
+        // Duplicate check (maybeSingle returns null when no rows, not an error)
+        admin
+          .from("bookings")
+          .select("id")
+          .eq("schedule_id", schedule_id)
+          .eq("profile_id", user.id)
+          .eq("date", date)
+          .eq("status", "confirmed")
+          .maybeSingle(),
+        // Work out which pack pays, but don't charge it yet.
+        findEligiblePack(admin, user.id, studioId, scheduleSlot.class_id, date),
+      ]);
+
+    if (skipped) {
       return NextResponse.json(
         { error: "This class has been cancelled" },
         { status: 400 }
       );
     }
 
-    const [bookingCount, maxCapacity] = await Promise.all([
-      getBookingCount(admin, schedule_id, date, studioId),
-      getClassCapacity(studioId, scheduleSlot.class_id),
-    ]);
-
     if (bookingCount >= maxCapacity) {
       return NextResponse.json({ error: "Class is full" }, { status: 400 });
     }
-
-    // Check no duplicate booking (maybeSingle returns null when no rows, not an error)
-    const { data: existingBooking } = await admin
-      .from("bookings")
-      .select("id")
-      .eq("schedule_id", schedule_id)
-      .eq("profile_id", user.id)
-      .eq("date", date)
-      .eq("status", "confirmed")
-      .maybeSingle();
 
     if (existingBooking) {
       return NextResponse.json(
@@ -120,14 +125,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Work out which pack pays, but don't charge it yet.
-    const packResult = await findEligiblePack(
-      admin,
-      user.id,
-      studioId,
-      scheduleSlot.class_id,
-      date,
-    );
     if (!packResult.ok) {
       const error =
         packResult.reason === "class_excluded"
@@ -175,13 +172,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    await notifyBooking({
+    // Sent after the response: the member shouldn't wait for the email to go.
+    // notifyBooking logs its own failures.
+    after(() => notifyBooking({
       studioId,
       profileId: user.id,
       scheduleId: schedule_id,
       date,
       paymentMethod: "pack_credit",
-    });
+    }));
 
     return NextResponse.json({ success: true });
   } catch (err) {
