@@ -36,7 +36,9 @@ export default function Navbar() {
   const visible = !isHomepage || scrolledPast;
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data: { user: u } }) => setUser(u));
+    // Just whether someone is signed in, for the menu: read the session this
+    // browser already has instead of asking Supabase Auth on every page view.
+    supabase.auth.getSession().then(({ data: { session } }) => setUser(session?.user ?? null));
 
     const {
       data: { subscription },

@@ -112,10 +112,11 @@ export async function proxy(request: NextRequest) {
     }
   );
 
-  // One call both refreshes the session cookie and tells us who this is.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // One call both refreshes the session cookie and tells us who this is,
+  // read from the token without a round trip to Supabase Auth once the
+  // project signs tokens with an asymmetric key (see getUser in lib/auth.ts).
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const user = claimsData?.claims?.sub ? { id: claimsData.claims.sub } : null;
 
   // ── 4. Protected route checks ─────────────────────────────────────
   const isAccountRoute = pathname.startsWith("/account");

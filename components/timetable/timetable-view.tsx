@@ -122,7 +122,10 @@ export default function TimetableView({ studioId }: { studioId: string }) {
     const supabase = createClient();
     Promise.all([
       fetchTimetable(weekStart),
-      supabase.auth.getUser().then(({ data: { user } }) => {
+      // The session this browser already has; Row Level Security limits the
+      // query to the signed-in member's own bookings either way.
+      supabase.auth.getSession().then(({ data: { session } }) => {
+        const user = session?.user;
         if (!user) return [];
         return supabase
           .from("bookings")

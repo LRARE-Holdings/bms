@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { getStudioId } from "@/lib/auth";
+import { getStudioId, getUser } from "@/lib/auth";
 import { ukDateStr } from "@/lib/date-utils";
 import { getEventAvailability, getEventMemberState } from "@/lib/event-tickets";
 import EventCard from "@/components/events/event-card";
@@ -19,7 +19,7 @@ export default async function EventsPage() {
   const supabase = await createClient();
   const studioId = await getStudioId();
 
-  const [{ data }, { data: { user } }] = await Promise.all([
+  const [{ data }, user] = await Promise.all([
     supabase
       .from("events")
       .select("*")
@@ -29,7 +29,7 @@ export default async function EventsPage() {
       .gte("event_date", ukDateStr())
       .order("event_date")
       .order("start_time", { nullsFirst: true }),
-    supabase.auth.getUser(),
+    getUser(),
   ]);
 
   const events = (data as StudioEvent[] | null) ?? [];

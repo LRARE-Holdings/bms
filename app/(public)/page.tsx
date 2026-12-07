@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import { createClient } from "@/lib/supabase/server";
-import { getStudioId } from "@/lib/auth";
+import { getStudioId, getUser } from "@/lib/auth";
 import ClassCard from "@/components/classes/class-card";
 import InstructorDeck from "@/components/team/instructor-deck";
 import { getInstructorProfiles } from "@/lib/instructor-profiles";
@@ -107,9 +107,7 @@ export default async function HomePage() {
   // signed-in member already has (tickets, waitlist place, sale alert).
   const events = (upcomingEvents as StudioEvent[] | null) ?? [];
   const ticketedIds = events.filter((e) => e.tickets_enabled).map((e) => e.id);
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getUser();
   const [eventAvailability, eventMemberState] = await Promise.all([
     getEventAvailability(ticketedIds),
     user ? getEventMemberState(user.id, ticketedIds) : Promise.resolve({} as Awaited<ReturnType<typeof getEventMemberState>>),

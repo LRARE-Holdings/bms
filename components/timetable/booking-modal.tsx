@@ -40,7 +40,10 @@ export default function BookingModal({
 
   useEffect(() => {
     async function loadUser() {
-      const { data: { user } } = await supabase.auth.getUser();
+      // The session this browser already has. Booking itself goes through
+      // /api/bookings/create, which checks the user with Supabase Auth.
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user ?? null;
       setUser(user);
 
       if (user) {

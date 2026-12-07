@@ -6,7 +6,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getStudioId } from "@/lib/auth";
+import { getStudioId, getUser } from "@/lib/auth";
 import { ukDateStr } from "@/lib/date-utils";
 import { siteUrl } from "@/lib/site-url";
 import { eventDateParts, formatEventTimes } from "@/lib/event-format";
@@ -83,10 +83,7 @@ export default async function EventPage({ params }: { params: Promise<{ slug: st
   const event = await loadEvent(slug);
   if (!event) notFound();
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getUser();
 
   const cancelled = !!event.cancelled_at;
   const finished = event.event_date < ukDateStr();
