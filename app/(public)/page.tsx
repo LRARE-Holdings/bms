@@ -3,13 +3,12 @@ export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
-import { createClient } from "@/lib/supabase/server";
 import { getStudioId, getUser } from "@/lib/auth";
 import ClassCard from "@/components/classes/class-card";
 import InstructorDeck from "@/components/team/instructor-deck";
 import { getInstructorProfiles } from "@/lib/instructor-profiles";
 import GiftSection from "@/components/gift/gift-section";
-import { getGiftCardTiers, getGiftableClasses } from "@/lib/gift-cards";
+import { getHomeCatalogue, getUpcomingEvents, getGiftCatalogue, getActivePromotionForDisplay, type HomeCatalogue } from "@/lib/public-data";
 import EventCard from "@/components/events/event-card";
 import TimetableView from "@/components/timetable/timetable-view";
 import HeroCanvas from "@/components/hero/hero-canvas";
@@ -18,7 +17,7 @@ import PriceTag from "@/components/pricing/price-tag";
 import { describeUpcomingDiscount } from "@/lib/pricing";
 import { ukDateStr } from "@/lib/date-utils";
 import { getEventAvailability, getEventMemberState } from "@/lib/event-tickets";
-import { getActivePromotion, promotedPackPence, formatPromotionEnd } from "@/lib/promotions";
+import { promotedPackPence, formatPromotionEnd } from "@/lib/promotions";
 
 const EVENTS_SHOWN = 6;
 
@@ -44,79 +43,36 @@ export const metadata: Metadata = {
 };
 
 export default async function HomePage() {
-  const supabase = await createClient();
   const studioId = await getStudioId();
 
-  const [
-    { data: classes },
-    { data: instructors },
-    { data: packTiers },
-    { data: membershipTiers },
-    { data: studioSettings },
-    { data: upcomingEvents },
-    promotion,
-  ] = await Promise.all([
-    supabase
-      .from("classes")
-      .select("*")
-      .eq("studio_id", studioId)
-      .order("price_pence", { ascending: false }),
-    supabase
-      .from("instructors")
-      .select("*")
-      .eq("studio_id", studioId)
-      .is("archived_at", null)
-      .eq("show_on_site", true)
-      .order("created_at"),
-    supabase
-      .from("pack_tiers")
-      .select("*")
-      .eq("studio_id", studioId)
-      .eq("is_active", true)
-      .order("price_pence", { ascending: false }),
-    supabase
-      .from("membership_tiers")
-      .select("*")
-      .eq("studio_id", studioId)
-      .eq("is_active", true)
-      .order("price_pence", { ascending: true }),
-    supabase
-      .from("studios")
-      .select("first_class_free_enabled")
-      .eq("id", studioId)
-      .single(),
-    // An event stays up for the whole of its day. RLS only exposes published
-    // events; the filter is repeated so a signed-in admin sees what visitors see.
-    supabase
-      .from("events")
-      .select("*")
-      .eq("studio_id", studioId)
-      .eq("is_published", true)
-      .is("cancelled_at", null)
-      .gte("event_date", ukDateStr())
-      .order("event_date")
-      .order("start_time", { nullsFirst: true })
-      .limit(EVENTS_SHOWN),
-    getActivePromotion(studioId),
+  // Classes, instructors, prices, events and the promotion come from the
+  // cache in lib/public-data.ts: forma-admin refreshes it on every save.
+  // An event stays up for the whole of its day.
+  const [catalogue, upcomingEvents, promotion] = await Promise.all([
+    getHomeCatalogue(studioId).catch((): HomeCatalogue => ({
+      classes: [], instructors: [], packTiers: [], membershipTiers: [], firstClassFreeEnabled: false,
+    })),
+    getUpcomingEvents(studioId, ukDateStr(), String(EVENTS_SHOWN)).catch((): StudioEvent[] => []),
+    getActivePromotionForDisplay(studioId),
   ]);
+  const { classes, instructors, packTiers, membershipTiers, firstClassFreeEnabled } = catalogue;
   const promoEnds = promotion ? formatPromotionEnd(promotion.ends_at) : null;
-
-  const firstClassFreeEnabled = studioSettings?.first_class_free_enabled ?? false;
 
   // Ticket state for the events section: live places left, and what the
   // signed-in member already has (tickets, waitlist place, sale alert).
-  const events = (upcomingEvents as StudioEvent[] | null) ?? [];
+  const events = upcomingEvents;
   const ticketedIds = events.filter((e) => e.tickets_enabled).map((e) => e.id);
   const user = await getUser();
   // One batch rather than two: each wait on the database costs 0.5-2s on
   // Supabase Free.
-  const [eventAvailability, eventMemberState, instructorProfiles, giftTiers, giftClasses] = await Promise.all([
+  const [eventAvailability, eventMemberState, instructorProfiles, gifts] = await Promise.all([
     getEventAvailability(ticketedIds),
     user ? getEventMemberState(user.id, ticketedIds) : Promise.resolve({} as Awaited<ReturnType<typeof getEventMemberState>>),
-    getInstructorProfiles(studioId, (instructors as Instructor[]) ?? []),
-    getGiftCardTiers(studioId),
-    getGiftableClasses(studioId),
+    getInstructorProfiles(studioId, instructors),
+    getGiftCatalogue(studioId).catch(() => ({ tiers: [], classes: [] })),
   ]);
+  const giftTiers = gifts.tiers;
+  const giftClasses = gifts.classes;
 
   const classCount = (classes as Class[])?.length ?? 0;
   const instructorCount = (instructors as Instructor[])?.length ?? 0;

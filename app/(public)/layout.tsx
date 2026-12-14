@@ -4,7 +4,8 @@ import { cookies } from "next/headers";
 import Navbar from "@/components/layout/navbar";
 import Footer from "@/components/layout/footer";
 import PromotionBar, { PROMO_DISMISS_COOKIE } from "@/components/promotions/promotion-bar";
-import { getActivePromotion, promotionOffer } from "@/lib/promotions";
+import { promotionOffer } from "@/lib/promotions";
+import { getActivePromotionForDisplay } from "@/lib/public-data";
 import { getStudioId } from "@/lib/studio-context";
 
 export default async function PublicLayout({
@@ -13,7 +14,7 @@ export default async function PublicLayout({
   children: React.ReactNode;
 }) {
   const [promotion, cookieStore] = await Promise.all([
-    getStudioId().then(getActivePromotion),
+    getStudioId().then(getActivePromotionForDisplay),
     cookies(),
   ]);
   const showBar =

@@ -1,15 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStudioId } from "@/lib/studio-context";
+import { getActiveSlots, getClosures } from "@/lib/public-data";
 import {
-  PRICING_COLUMNS,
   effectivePricePence,
   discountPercentOn,
 } from "@/lib/pricing";
 import type { DiscountableClass } from "@/lib/pricing";
 import {
-  SCHEDULE_RULE_COLUMNS,
   normaliseRule,
   slotRunsOn,
   isSlotInHoliday,
@@ -45,69 +43,47 @@ export async function GET(request: NextRequest) {
     return `${y}-${m}-${day}`;
   }
 
-  const supabase = await createClient();
-
-  // Fetch schedule with class and instructor data (including max_capacity).
-  // Pull the parent rule in full — recurrence and is_active as well as the date
-  // window. Selecting only the window made a fortnightly class render every
-  // week and left a paused rule bookable here after it had gone from the
-  // dashboard. Rows with rule_id=NULL are standing weekly entries.
-  const { data: scheduleSlots, error } = await supabase
-    .from("schedule")
-    .select(`
-      id,
-      day_of_week,
-      start_time,
-      end_time,
-      rule_id,
-      classes!inner(name, slug, duration_mins, capacity, ${PRICING_COLUMNS}),
-      instructors!inner(name),
-      schedule_rules(${SCHEDULE_RULE_COLUMNS})
-    `)
-    .eq("studio_id", studioId)
-    .eq("is_active", true)
-    .order("start_time");
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-
-  // Use admin client to bypass RLS — spot availability is public information,
-  // but the bookings RLS policy restricts SELECT to the booking owner.
+  // The timetable's shape (slots with class, instructor and parent rule) and
+  // this week's skipped dates and holidays come from the cache in
+  // lib/public-data.ts, which forma-admin refreshes on every save. The rule is
+  // pulled in full (recurrence and is_active as well as the date window):
+  // selecting only the window made a fortnightly class render every week.
+  // Rows with rule_id=NULL are standing weekly entries.
   const weekStartStr = toDateStr(weekStart);
   const weekEndStr = toDateStr(weekEnd);
-  const adminClient = createAdminClient();
 
-  // Fetch booking counts, schedule exceptions (skips), and studio holidays for this week
-  const [{ data: bookings }, { data: exceptions }, { data: holidays }] =
-    await Promise.all([
-      adminClient
+  // Booking counts are always live. They use the admin client: places left
+  // are public, but the bookings RLS policy only shows a member their own.
+  let scheduleSlots: Record<string, unknown>[];
+  let exceptions: { schedule_id: string; date: string }[];
+  let holidays: HolidayWindow[];
+  let bookings: { schedule_id: string; date: string }[] | null;
+  try {
+    const [slots, closures, bookingRes] = await Promise.all([
+      getActiveSlots(studioId),
+      getClosures(studioId, weekStartStr, weekEndStr),
+      createAdminClient()
         .from("bookings")
         .select("schedule_id, date")
         .eq("studio_id", studioId)
         .eq("status", "confirmed")
         .gte("date", weekStartStr)
         .lte("date", weekEndStr),
-      adminClient
-        .from("schedule_exceptions")
-        .select("schedule_id, date")
-        .eq("studio_id", studioId)
-        .gte("date", weekStartStr)
-        .lte("date", weekEndStr),
-      adminClient
-        .from("studio_holidays")
-        .select("start_date, end_date, start_time, end_time")
-        .eq("studio_id", studioId)
-        .lte("start_date", weekEndStr)
-        .gte("end_date", weekStartStr),
     ]);
+    scheduleSlots = slots;
+    exceptions = closures.exceptions;
+    holidays = closures.holidays;
+    bookings = bookingRes.data;
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
+  }
 
   // Build a set of skipped schedule_id:date combos for O(1) lookup
   const skippedSet = new Set(
     (exceptions ?? []).map((e) => `${e.schedule_id}_${e.date}`)
   );
 
-  const holidayWindows = (holidays ?? []) as HolidayWindow[];
+  const holidayWindows = holidays;
 
   // Count bookings per schedule_id + date
   const bookingCounts: Record<string, number> = {};

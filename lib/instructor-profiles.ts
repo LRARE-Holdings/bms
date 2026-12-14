@@ -1,7 +1,6 @@
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getActiveSlots, getClosures, getStudioOwnerIds } from "@/lib/public-data";
 import { ukDateStr, hasStartedUK } from "@/lib/date-utils";
 import {
-  SCHEDULE_RULE_COLUMNS,
   normaliseRule,
   slotRunsOn,
   isSlotInHoliday,
@@ -49,38 +48,26 @@ export async function getInstructorProfiles(
 ): Promise<InstructorProfile[]> {
   if (instructors.length === 0) return [];
 
-  const admin = createAdminClient();
   const today = ukDateStr();
   const until = addDays(today, LOOKAHEAD_DAYS - 1);
 
-  const [{ data: slots }, { data: exceptions }, { data: holidays }, { data: owners }] =
-    await Promise.all([
-      admin
-        .from("schedule")
-        .select(`id, day_of_week, start_time, instructor_id, classes(name), schedule_rules(${SCHEDULE_RULE_COLUMNS})`)
-        .eq("studio_id", studioId)
-        .eq("is_active", true)
-        .in("instructor_id", instructors.map((i) => i.id)),
-      admin
-        .from("schedule_exceptions")
-        .select("schedule_id, date")
-        .eq("studio_id", studioId)
-        .gte("date", today)
-        .lte("date", until),
-      admin
-        .from("studio_holidays")
-        .select("start_date, end_date, start_time, end_time")
-        .eq("studio_id", studioId)
-        .lte("start_date", until)
-        .gte("end_date", today),
-      admin
-        .from("studio_memberships")
-        .select("profile_id")
-        .eq("studio_id", studioId)
-        // An instructor who also runs the studio is its founder. Burn has no
-        // "owner" row (Lucy is an admin), so both roles count.
-        .in("role", ["owner", "admin"]),
-    ]);
+  // The timetable's shape and who runs the studio rarely change: cached in
+  // lib/public-data.ts and refreshed when forma-admin saves. What counts as
+  // "next" is still worked out on every request.
+  const shownIds = new Set(instructors.map((i) => i.id));
+  // If the database can't be read the cards still show, without "Teaches"
+  // and "Next class", as they did before the cache.
+  const [allSlots, { exceptions, holidays }, ownerList] = await Promise.all([
+    getActiveSlots(studioId),
+    getClosures(studioId, today, until),
+    getStudioOwnerIds(studioId),
+  ]).catch(() => [[], { exceptions: [], holidays: [] }, []] as [
+    Awaited<ReturnType<typeof getActiveSlots>>,
+    Awaited<ReturnType<typeof getClosures>>,
+    string[],
+  ]);
+  const slots = allSlots.filter((s) => shownIds.has(s.instructor_id as string));
+  const owners = ownerList.map((profile_id) => ({ profile_id }));
 
   const skipped = new Set((exceptions ?? []).map((e) => `${e.schedule_id}_${e.date}`));
   const holidayWindows = (holidays ?? []) as HolidayWindow[];
